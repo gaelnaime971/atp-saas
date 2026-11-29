@@ -42,7 +42,8 @@ export default function CguPage() {
         </Article>
 
         <Article title="4. Données">
-          <p>Les données proviennent de sources publiques officielles (Federal Reserve Bank of St. Louis via FRED®, BLS, BEA, CFTC, BCE, Trésor américain…). Elles sont mises à jour automatiquement une fois par jour, en différé. <strong style={strong}>Aucune cotation n’est fournie en temps réel.</strong></p>
+          <p>Les données proviennent principalement de sources publiques officielles (Federal Reserve Bank of St. Louis via FRED®, BLS, BEA, CFTC, BCE, Trésor américain…). Elles sont mises à jour automatiquement une fois par jour, en différé. <strong style={strong}>Aucune cotation n’est fournie en temps réel.</strong></p>
+          <p>La saisonnalité est calculée à partir des données historiques publiées par Robert Shiller (université Yale).</p>
           <p>Certaines informations (dates de résultats, discours, horaires exceptionnels des marchés) sont saisies à la main et peuvent changer.</p>
           <p>Les indicateurs calculés par ATP (score de sentiment, percentiles COT, saisonnalité) reposent sur des données historiques : les performances passées ne préjugent pas des performances futures.</p>
           <p>ATP ne garantit ni l’exactitude, ni l’exhaustivité, ni la disponibilité continue des données. Avant toute décision, il faut vérifier l’information auprès de la source officielle.</p>
@@ -66,7 +67,8 @@ export default function CguPage() {
 
         <Article title="8. Données personnelles">
           <p>Les données personnelles du membre sont traitées par {EDITOR.name}, éditeur de l’espace membre, pour gérer son accès et son suivi. Elles ne sont jamais revendues.</p>
-          <p>Le membre peut exercer ses droits d’accès, de rectification et de suppression en écrivant à {mail}.</p>
+          <p>Le membre dispose d’un droit d’accès, de rectification, d’effacement, d’opposition, de limitation du traitement et de portabilité de ses données. Il peut les exercer en écrivant à {mail}.</p>
+          <p>Il peut aussi introduire une réclamation auprès de la CNIL (Commission nationale de l’informatique et des libertés), <a href="https://www.cnil.fr" target="_blank" rel="noopener noreferrer" style={inlineLink}>www.cnil.fr</a>.</p>
         </Article>
 
         <Article title="9. Évolution">
