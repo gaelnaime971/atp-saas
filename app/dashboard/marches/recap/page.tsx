@@ -66,13 +66,20 @@ export default async function RecapPage({ searchParams }: { searchParams: Promis
   const dayEvents = cal.events.filter(e => e.date === day)
   const releasesRaw = dayEvents.filter(e => e.kind === 'release' && e.at !== null).sort((a, b) => (a.at as number) - (b.at as number))
   const figures = await Promise.all(releasesRaw.map(e => readFigure(e, now)))
-  const releases: (RecapRelease & { id: string; agency: string; previous: string | null })[] = releasesRaw.map((e, k) => {
+  // Chiffres complémentaires (rapport sur l'emploi : chômage, salaire horaire).
+  const more = await Promise.all(releasesRaw.map(e => Promise.all((e.licensed ? [] : e.figure?.more ?? []).map(m => readFigure(e, now, m)))))
+  const releases: (RecapRelease & { id: string; agency: string; previous: string | null; licensed: boolean })[] = releasesRaw.map((e, k) => {
     const f = figures[k]
     const pub = f && f.status === 'published' && e.figure
+    const extra = (e.figure?.more ?? []).flatMap((m, j) => {
+      const x = more[k][j]
+      return x?.status === 'published' ? [`${formatFigure(x.actual, m.transform)} ${m.label}`] : []
+    })
     return {
       id: e.id, title: e.title, agency: e.agency, impact: e.impact === 'holiday' ? 'low' : e.impact, at: e.at as number,
-      figure: pub ? `${formatFigure(f.actual, e.figure!.transform)} ${e.figure!.label}` : null,
+      figure: pub ? [`${formatFigure(f.actual, e.figure!.transform)} ${e.figure!.label}`, ...extra].join(', ') : null,
       previous: pub && f.previous !== null ? formatFigure(f.previous, e.figure!.transform) : null,
+      licensed: !!e.licensed,
     }
   })
 
@@ -237,7 +244,7 @@ export default async function RecapPage({ searchParams }: { searchParams: Promis
                       <Badge tone={IMPACT_TONE[r.impact]} size="sm">{IMPACT_LABEL[r.impact]}</Badge>
                     </div>
                     <div style={{ ...mono, fontSize: 11, color: 'var(--color-text-3)', marginLeft: 52, marginTop: 2 }}>
-                      {r.figure ? <><span style={{ color: 'var(--color-text-1)' }}>{r.figure}</span>{r.previous ? ` · précédent ${r.previous}` : ''}</> : 'chiffre pas encore en ligne'} · {r.agency}
+                      {r.figure ? <><span style={{ color: 'var(--color-text-1)' }}>{r.figure}</span>{r.previous ? ` · précédent ${r.previous}` : ''}</> : r.licensed ? 'chiffre sous licence, non affiché' : 'chiffre pas encore en ligne'} · {r.agency}
                     </div>
                   </li>
                 ))}

@@ -66,5 +66,7 @@ export function formatFigure(v: number | null, t: FigureTransform): string {
     case 'level_thousands': return `${fmtNumber(v, 0)} k`
     case 'level_m': return `${fmtNumber(v, 2)} M`
     case 'level_bn': return `${fmtNumber(v, 1)} Md$`
+    case 'level_index': return fmtNumber(v, 1, { sign: true })
+    case 'change_mb': return `${fmtNumber(v, 1, { sign: true })} M barils`
   }
 }

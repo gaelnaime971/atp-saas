@@ -38,7 +38,7 @@ async function snapshot() {
   const db = createAdminClient()
   const today = todayUtc()
   const [items, confirmations] = await Promise.all([
-    db.from('market_agenda_items').select('id, kind, event_date, time_et, timing, ticker, title')
+    db.from('market_agenda_items').select('id, kind, event_date, time_et, timing, ticker, title, release_code')
       .gte('event_date', addDays(today, -30)).order('event_date', { ascending: true }).limit(500),
     db.from('market_holiday_confirmations').select('holiday_date, cme_confirmed, globex_ranges, note, updated_at'),
   ])

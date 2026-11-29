@@ -29,6 +29,8 @@ function measure(obs: readonly VintageObservation[], i: number, t: FigureTransfo
     case 'level_thousands': return cur.value // HOUST, HSN1F déjà en milliers
     case 'level_m': return cur.value / 1000 // JTSJOL en milliers → millions
     case 'level_bn': return cur.value / 1000 // BOPGSTB en millions → milliards
+    case 'level_index': return cur.value // indice de diffusion (Fed de Philadelphie)
+    case 'change_mb': return prev ? cur.value - prev.value : null // stocks EIA en millions de barils
   }
 }
 

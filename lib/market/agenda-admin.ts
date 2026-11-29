@@ -3,6 +3,7 @@
  * route admin (service-role). Pur, testé dans agenda-admin.test.ts.
  */
 import { MARKET_SPECIAL_DAYS, parseGlobexRanges } from '@/lib/terminal/market-holidays'
+import { SCHEDULED_BY_CODE, isScheduledCode, type ScheduledCode } from '@/lib/market/calendar/scheduled'
 
 /** Liste de départ : plus grosses pondérations du Nasdaq-100 et du Dow (DECISIONS.md). */
 export const EARNINGS_SUGGESTIONS: { ticker: string; name: string }[] = [
@@ -16,12 +17,14 @@ export const EARNINGS_SUGGESTIONS: { ticker: string; name: string }[] = [
 ]
 
 export interface AgendaRecord {
-  kind: 'earnings' | 'speech'
+  kind: 'earnings' | 'speech' | 'release'
   event_date: string
   time_et: string | null
   timing: 'bmo' | 'amc' | null
   ticker: string | null
   title: string
+  /** Publication à date calculée corrigée ou ajoutée (kind = release). */
+  release_code: ScheduledCode | null
 }
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -42,8 +45,16 @@ function validDate(v: unknown): v is string {
 
 export function validateAgendaItem(input: unknown): Result<AgendaRecord> {
   const i = (input ?? {}) as Record<string, unknown>
-  if (i.kind !== 'earnings' && i.kind !== 'speech') return { ok: false, error: 'Type inconnu' }
+  if (i.kind !== 'earnings' && i.kind !== 'speech' && i.kind !== 'release') return { ok: false, error: 'Type inconnu' }
   if (!validDate(i.date)) return { ok: false, error: 'Date invalide' }
+  if (i.kind === 'release') {
+    // Correction (ou ajout) de la date d'une publication à date calculée : heure de New York facultative.
+    if (!isScheduledCode(i.releaseCode)) return { ok: false, error: 'Publication inconnue' }
+    const t = typeof i.timeEt === 'string' && i.timeEt.trim() !== '' ? i.timeEt.trim() : null
+    if (t !== null && !TIME.test(t)) return { ok: false, error: 'Heure invalide (HH:MM, heure de New York)' }
+    const def = SCHEDULED_BY_CODE.get(i.releaseCode)!
+    return { ok: true, value: { kind: 'release', event_date: i.date, time_et: t, timing: null, ticker: null, title: def.title, release_code: i.releaseCode } }
+  }
   const title = typeof i.title === 'string' ? i.title.trim() : ''
   if (i.kind === 'earnings') {
     const ticker = typeof i.ticker === 'string' ? i.ticker.trim().toUpperCase() : ''
@@ -51,12 +62,12 @@ export function validateAgendaItem(input: unknown): Result<AgendaRecord> {
     if (i.timing !== 'bmo' && i.timing !== 'amc') return { ok: false, error: 'Indique avant l’ouverture ou après la clôture' }
     const name = title || EARNINGS_SUGGESTIONS.find(s => s.ticker === ticker)?.name || ticker
     if (name.length > 160) return { ok: false, error: 'Nom trop long' }
-    return { ok: true, value: { kind: 'earnings', event_date: i.date, time_et: null, timing: i.timing, ticker, title: name } }
+    return { ok: true, value: { kind: 'earnings', event_date: i.date, time_et: null, timing: i.timing, ticker, title: name, release_code: null } }
   }
   if (title.length < 1 || title.length > 160) return { ok: false, error: 'Intitulé du discours requis (160 caractères au plus)' }
   const time = typeof i.timeEt === 'string' && i.timeEt.trim() !== '' ? i.timeEt.trim() : null
   if (time !== null && !TIME.test(time)) return { ok: false, error: 'Heure invalide (HH:MM, heure de New York)' }
-  return { ok: true, value: { kind: 'speech', event_date: i.date, time_et: time, timing: null, ticker: null, title } }
+  return { ok: true, value: { kind: 'speech', event_date: i.date, time_et: time, timing: null, ticker: null, title, release_code: null } }
 }
 
 export interface ConfirmationRecord {

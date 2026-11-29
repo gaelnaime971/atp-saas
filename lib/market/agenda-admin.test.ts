@@ -4,7 +4,7 @@ import { isUuid, validateAgendaItem, validateConfirmation } from './agenda-admin
 describe('agenda admin : résultats et discours', () => {
   it('résultats : ticker en majuscules, avant ouverture / après clôture, nom proposé', () => {
     expect(validateAgendaItem({ kind: 'earnings', date: '2027-01-28', ticker: 'msft', timing: 'amc' })).toEqual({
-      ok: true, value: { kind: 'earnings', event_date: '2027-01-28', time_et: null, timing: 'amc', ticker: 'MSFT', title: 'Microsoft' },
+      ok: true, value: { kind: 'earnings', event_date: '2027-01-28', time_et: null, timing: 'amc', ticker: 'MSFT', title: 'Microsoft', release_code: null },
     })
   })
   it('refus : date impossible, ticker invalide, moment manquant', () => {

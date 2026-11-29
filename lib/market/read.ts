@@ -21,6 +21,9 @@ import type { CalendarEvent, AgendaItem } from '@/lib/market/calendar/events'
 import type { HolidayConfirmation } from '@/lib/terminal/market-holidays'
 import { fetchVintageObservations, figureCacheKey, publishedFigure, type PublishedFigure } from '@/lib/market/calendar/figure'
 import { fetchTreasuryAuctions } from '@/lib/market/calendar/sources'
+import { eiaFigure, fetchEiaTable1 } from '@/lib/market/calendar/eia'
+import { isScheduledCode } from '@/lib/market/calendar/scheduled'
+import type { FigureTransform } from '@/lib/market/calendar/releases'
 import { fetchOfficialNews } from '@/lib/market/news/sources'
 import { supabaseMarketStore } from '@/lib/market/store-supabase'
 import type { NewsItem } from '@/lib/market/news/news'
@@ -140,11 +143,14 @@ async function loadCalendar(from: string, to: string): Promise<CalendarEvent[]> 
 
 async function loadAgenda(from: string, to: string): Promise<AgendaItem[]> {
   const db = createAdminClient()
-  const { data, error } = await db.from('market_agenda_items').select('id, kind, event_date, time_et, timing, ticker, title')
+  const { data, error } = await db.from('market_agenda_items').select('id, kind, event_date, time_et, timing, ticker, title, release_code')
     .gte('event_date', from).lte('event_date', to).order('event_date', { ascending: true }).limit(1000)
   if (error) throw new Error(error.message)
-  return ((data ?? []) as { id: string; kind: 'earnings' | 'speech'; event_date: string; time_et: string | null; timing: 'bmo' | 'amc' | null; ticker: string | null; title: string }[])
-    .map(r => ({ id: r.id, kind: r.kind, date: r.event_date, timeEt: r.time_et, timing: r.timing, ticker: r.ticker, title: r.title }))
+  return ((data ?? []) as { id: string; kind: AgendaItem['kind']; event_date: string; time_et: string | null; timing: 'bmo' | 'amc' | null; ticker: string | null; title: string; release_code: string | null }[])
+    .map(r => ({
+      id: r.id, kind: r.kind, date: r.event_date, timeEt: r.time_et, timing: r.timing, ticker: r.ticker, title: r.title,
+      releaseCode: isScheduledCode(r.release_code) ? r.release_code : null,
+    }))
 }
 
 async function loadConfirmations(): Promise<HolidayConfirmation[]> {
@@ -179,14 +185,19 @@ export function readHolidayConfirmations() {
  * l'annonce ; cache de 60 s dans les 3 h qui suivent, puis 1 h
  * (lib/market/calendar/figure.ts). Partagé entre tous les membres.
  */
-export async function readFigure(e: CalendarEvent, now: number): Promise<PublishedFigure | null> {
-  if (!e.figure || e.at === null) return null
-  const key = figureCacheKey(e.figure.series, e.date, e.at, now)
+export async function readFigure(
+  e: CalendarEvent, now: number,
+  figure: { series: string; transform: FigureTransform } | undefined = e.figure,
+): Promise<PublishedFigure | null> {
+  // Publication privée : jamais de chiffre.
+  if (!figure || e.licensed || e.at === null) return null
+  const key = figureCacheKey(figure.series, e.date, e.at, now)
   if (!key) return { status: 'pending' }
   try {
-    const figure = e.figure
     const load = unstable_cache(
-      async () => publishedFigure(await fetchVintageObservations(figure.series), e.date, figure.transform),
+      async () => figure.series.startsWith('EIA:')
+        ? eiaFigure(await fetchEiaTable1(), e.date)
+        : publishedFigure(await fetchVintageObservations(figure.series), e.date, figure.transform),
       ['market-figure-v1', key],
       { revalidate: 3600 },
     )

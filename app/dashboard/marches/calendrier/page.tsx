@@ -51,7 +51,13 @@ export default async function CalendrierPage({ searchParams }: { searchParams: P
 
   // Chiffres publiés : seulement les publications déjà passées (cache court partagé).
   const figures = new Map<string, PublishedFigure | null>()
-  await Promise.all(visible.filter(e => e.figure && e.at !== null && e.at <= now).map(async e => { figures.set(e.id, await readFigure(e, now)) }))
+  // Chiffres complémentaires (ex. chômage et salaires du rapport sur l'emploi).
+  const moreFigures = new Map<string, (PublishedFigure | null)[]>()
+  await Promise.all(visible.filter(e => e.figure && !e.licensed && e.at !== null && e.at <= now).map(async e => {
+    const [main, ...more] = await Promise.all([readFigure(e, now), ...(e.figure!.more ?? []).map(m => readFigure(e, now, m))])
+    figures.set(e.id, main)
+    if (more.length) moreFigures.set(e.id, more)
+  }))
   const auctionYield = new Map((auctions.ok ? auctions.data : []).map(a => [`${a.cusip}:${a.date}`, a.highYield]))
 
   const days: string[] = []
@@ -146,18 +152,22 @@ export default async function CalendrierPage({ searchParams }: { searchParams: P
                               {e.title}
                             </span>
                             <span style={{ display: 'block', fontSize: 11, color: 'var(--color-text-3)' }}>
-                              {[...new Set([KIND_LABEL[e.kind], e.agency, e.figure?.label, e.detail, e.timeOfficial ? null : 'heure habituelle'].filter(Boolean))].join(' · ')}
+                              {[...new Set([KIND_LABEL[e.kind], e.agency, e.figure?.label, e.licensed ? 'chiffre sous licence' : null, e.detail, e.timeOfficial ? null : 'heure habituelle'].filter(Boolean))].join(' · ')}
                             </span>
                           </td>
                           <td style={{ verticalAlign: 'top', paddingTop: 8 }}>
                             <Badge tone={IMPACT_TONE[e.impact]} size="sm" uppercase>{e.impact === 'holiday' ? 'Férié' : IMPACT_LABEL[e.impact]}</Badge>
                           </td>
                           <td style={{ ...mono, textAlign: 'right', verticalAlign: 'top', paddingTop: 8, color: 'var(--color-text-1)', fontWeight: 600 }}>
-                            {e.auction ? (auctionYield === null ? '—' : `${fmtNumber(auctionYield, 3)} %`)
+                            {e.licensed ? <span title={LICENSED_TOOLTIP} aria-label={LICENSED_TOOLTIP} style={{ cursor: 'help' }}>—</span>
+                              : e.auction ? (auctionYield === null ? '—' : `${fmtNumber(auctionYield, 3)} %`)
                               : fig?.status === 'published' && e.figure ? formatFigure(fig.actual, e.figure.transform) : '—'}
+                            {moreLines(e, f => f.actual)}
                           </td>
                           <td style={{ ...mono, textAlign: 'right', verticalAlign: 'top', paddingTop: 8, color: 'var(--color-text-2)' }}>
-                            {fig?.status === 'published' && e.figure ? formatFigure(fig.previous, e.figure.transform) : '—'}
+                            {e.licensed ? <span title={LICENSED_TOOLTIP} aria-label={LICENSED_TOOLTIP} style={{ cursor: 'help' }}>—</span>
+                              : fig?.status === 'published' && e.figure ? formatFigure(fig.previous, e.figure.transform) : '—'}
+                            {moreLines(e, f => f.previous)}
                           </td>
                           <td style={{ ...mono, textAlign: 'right', verticalAlign: 'top', paddingTop: 8, fontSize: 12, color: 'var(--color-text-3)', whiteSpace: 'nowrap' }}>
                             {statusOf(e, fig ?? null, auctionYield, now, tz)}
@@ -197,7 +207,24 @@ export default async function CalendrierPage({ searchParams }: { searchParams: P
   function auctionYieldOf(key: string): number | null {
     return auctionYield.get(key) ?? null
   }
+
+  /** Chiffres complémentaires publiés (une ligne chacun, avec leur libellé). */
+  function moreLines(e: CalendarEvent, pick: (f: { actual: number; previous: number | null }) => number | null) {
+    const list = moreFigures.get(e.id)
+    if (!list || !e.figure?.more) return null
+    return e.figure.more.map((m, k) => {
+      const f = list[k]
+      if (f?.status !== 'published') return null
+      return (
+        <span key={m.series} style={{ display: 'block', fontWeight: 500, fontSize: 12 }}>
+          {formatFigure(pick(f), m.transform)} <span style={{ fontWeight: 400, fontSize: 10, color: 'var(--color-text-3)' }}>{m.label}</span>
+        </span>
+      )
+    })
+  }
 }
+
+const LICENSED_TOOLTIP = 'chiffre sous licence, non affiché'
 
 function statusOf(e: CalendarEvent, fig: PublishedFigure | null, auctionYield: number | null, now: number, tz: string): string {
   if (e.kind === 'holiday') return e.at === null ? 'journée' : 'clôture anticipée'

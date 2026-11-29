@@ -7,7 +7,10 @@
  * le fuseau du membre.
  */
 import { MARKET_ZONES, addDays, dateKey, zonedTimeToUtc } from '@/lib/time'
-import { RELEASE_BY_ID, RELEASES, type FigureTransform, type Impact } from '@/lib/market/calendar/releases'
+import { RELEASE_BY_ID, RELEASES, type FigureDef, type Impact } from '@/lib/market/calendar/releases'
+import type { ScheduledCode } from '@/lib/market/calendar/scheduled'
+
+export type { FigureDef }
 import { FOMC_MEETINGS } from '@/lib/market/central-banks'
 import { MARKET_SPECIAL_DAYS, type MarketSpecialDay } from '@/lib/terminal/market-holidays'
 
@@ -30,9 +33,13 @@ export interface CalendarEvent {
   impact: Impact | 'holiday'
   /** Heure donnée par la source officielle (sinon heure habituelle de l'agence). */
   timeOfficial: boolean
-  figure?: { series: string; transform: FigureTransform; label: string }
+  figure?: FigureDef
   auction?: { cusip: string; term: string }
   url?: string
+  /** Publication privée : chiffre sous licence, jamais affiché (heure seulement). */
+  licensed?: boolean
+  /** Publication à date calculée (scheduled.ts). */
+  scheduledCode?: ScheduledCode
 }
 
 export const KIND_LABEL: Record<EventKind, string> = {
@@ -54,6 +61,7 @@ export function releaseEvents(fredDates: readonly FredReleaseDate[], bea: readon
   for (const d of fredDates) {
     const def = RELEASE_BY_ID.get(d.releaseId)
     if (!def || skip.get(def.releaseId)?.has(d.date)) continue
+    if (def.minDayOfMonth && Number(d.date.slice(8, 10)) < def.minDayOfMonth) continue
     out.push({
       id: `release:${def.releaseId}:${d.date}`, kind: 'release', title: def.title, agency: def.agency,
       at: at(d.date, def.timeEt), date: d.date, impact: def.impact, timeOfficial: false,
@@ -160,7 +168,8 @@ export function holidayEvents(days: readonly MarketSpecialDay[] = MARKET_SPECIAL
 
 export interface AgendaItem {
   id: string
-  kind: 'earnings' | 'speech'
+  /** release : correction ou ajout d'une publication à date calculée (scheduled.ts). */
+  kind: 'earnings' | 'speech' | 'release'
   /** AAAA-MM-JJ (New York) */
   date: string
   /** HH:MM à New York (discours) */
@@ -169,10 +178,13 @@ export interface AgendaItem {
   timing: 'bmo' | 'amc' | null
   ticker: string | null
   title: string
+  /** Publication corrigée (kind = release). */
+  releaseCode?: ScheduledCode | null
 }
 
+/** Résultats et discours ; les corrections de publications passent par scheduledEvents(). */
 export function agendaEvents(items: readonly AgendaItem[]): CalendarEvent[] {
-  return items.map(i => {
+  return items.filter(i => i.kind !== 'release').map(i => {
     if (i.kind === 'earnings') {
       // Heure indicative : avant l'ouverture = 8:00, après la clôture = 16:05 (heure de New York).
       const time = i.timing === 'bmo' ? '08:00' : i.timing === 'amc' ? '16:05' : null

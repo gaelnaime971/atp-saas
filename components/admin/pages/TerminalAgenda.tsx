@@ -6,16 +6,20 @@ import Button from '@/components/ui/Button'
 import Badge from '@/components/ui/Badge'
 import PageHeader from '@/components/ui/PageHeader'
 import { EARNINGS_SUGGESTIONS } from '@/lib/market/agenda-admin'
+import { SCHEDULED, SCHEDULED_BY_CODE, type ScheduledCode } from '@/lib/market/calendar/scheduled'
 import { formatDateKey } from '@/lib/time'
 
 /**
- * Admin › Terminal › Agenda Terminal : résultats d'entreprises et
- * discours de la Fed (calendrier économique), confirmation des horaires
+ * Admin › Terminal › Agenda Terminal : résultats d'entreprises,
+ * discours de la Fed et correction des dates des publications à date
+ * calculée (ISM, ADP, PMI, Michigan, Conference Board, EIA…) pour le
+ * calendrier économique, confirmation des horaires
  * CME des jours de fête (pages Sessions et Calendrier). Écriture par la
  * route admin /api/admin/terminal-agenda (service-role).
  */
 
-interface Item { id: string; kind: 'earnings' | 'speech'; event_date: string; time_et: string | null; timing: 'bmo' | 'amc' | null; ticker: string | null; title: string }
+type Kind = 'earnings' | 'speech' | 'release'
+interface Item { id: string; kind: Kind; event_date: string; time_et: string | null; timing: 'bmo' | 'amc' | null; ticker: string | null; title: string; release_code: ScheduledCode | null }
 interface Holiday {
   date: string; name: string; nyse: 'closed' | 'early' | null; codeRanges: string
   confirmation: { cme_confirmed: boolean; globex_ranges: string | null; note: string | null; updated_at: string } | null
@@ -35,7 +39,7 @@ export default function TerminalAgenda() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [form, setForm] = useState({ kind: 'earnings' as 'earnings' | 'speech', date: '', ticker: '', timing: 'amc' as 'bmo' | 'amc', timeEt: '', title: '' })
+  const [form, setForm] = useState({ kind: 'earnings' as Kind, date: '', ticker: '', timing: 'amc' as 'bmo' | 'amc', timeEt: '', title: '', releaseCode: 'ism_mfg' as ScheduledCode })
   const [ranges, setRanges] = useState<Record<string, string>>({})
 
   const apply = (data: { items: Item[]; holidays: Holiday[] }) => {
@@ -82,27 +86,43 @@ export default function TerminalAgenda() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader size="sm" title="Agenda Terminal" subtitle="Résultats d’entreprises et discours de la Fed pour le calendrier économique, horaires CME des jours de fête." />
+      <PageHeader size="sm" title="Agenda Terminal" subtitle="Résultats d’entreprises, discours de la Fed et dates des publications à date calculée pour le calendrier économique, horaires CME des jours de fête." />
       {error && <p role="alert" style={{ fontSize: 12, color: 'var(--color-loss)', margin: 0 }}>{error}</p>}
 
       <Card>
-        <h2 style={sectionTitle}>Résultats et discours</h2>
+        <h2 style={sectionTitle}>Résultats, discours et dates des publications</h2>
         <p style={{ fontSize: 12, color: 'var(--color-text-3)', margin: '0 0 14px 0' }}>
           Dates à New York. Résultats : avant l’ouverture ou après la clôture. Discours : heure de New York si elle est connue.
+          Publication : la date saisie remplace la date calculée la plus proche (à 10 jours près), sinon elle s’ajoute ; heure vide = heure habituelle.
         </p>
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto] items-end">
           <div>
             <label style={label} htmlFor="ag-kind">Type</label>
-            <select id="ag-kind" style={{ ...field, width: '100%' }} value={form.kind} onChange={e => setForm(f => ({ ...f, kind: e.target.value as 'earnings' | 'speech' }))}>
+            <select id="ag-kind" style={{ ...field, width: '100%' }} value={form.kind} onChange={e => setForm(f => ({ ...f, kind: e.target.value as Kind }))}>
               <option value="earnings">Résultats</option>
               <option value="speech">Discours de la Fed</option>
+              <option value="release">Date d’une publication</option>
             </select>
           </div>
           <div>
             <label style={label} htmlFor="ag-date">Date</label>
             <input id="ag-date" type="date" style={{ ...field, width: '100%' }} value={form.date} onChange={e => setForm(f => ({ ...f, date: e.target.value }))} />
           </div>
-          {form.kind === 'earnings' ? (
+          {form.kind === 'release' ? (
+            <>
+              <div className="col-span-2">
+                <label style={label} htmlFor="ag-release">Publication</label>
+                <select id="ag-release" style={{ ...field, width: '100%' }} value={form.releaseCode} onChange={e => setForm(f => ({ ...f, releaseCode: e.target.value as ScheduledCode }))}>
+                  {SCHEDULED.map(d => <option key={d.code} value={d.code}>{d.title} · {d.agency}</option>)}
+                </select>
+                <span style={{ display: 'block', fontSize: 11, color: 'var(--color-text-3)', marginTop: 4 }}>Règle : {SCHEDULED_BY_CODE.get(form.releaseCode)?.rule}</span>
+              </div>
+              <div>
+                <label style={label} htmlFor="ag-rtime">Heure (New York)</label>
+                <input id="ag-rtime" type="time" style={{ ...field, width: '100%' }} value={form.timeEt} onChange={e => setForm(f => ({ ...f, timeEt: e.target.value }))} placeholder={SCHEDULED_BY_CODE.get(form.releaseCode)?.timeEt} />
+              </div>
+            </>
+          ) : form.kind === 'earnings' ? (
             <>
               <div>
                 <label style={label} htmlFor="ag-ticker">Ticker</label>
@@ -151,9 +171,9 @@ export default function TerminalAgenda() {
               ) : items.map(i => (
                 <tr key={i.id} style={{ borderTop: '1px solid var(--color-border-subtle)' }}>
                   <td style={{ ...mono, padding: '8px 0' }}>{formatDateKey(i.event_date, { year: true })}</td>
-                  <td>{i.kind === 'earnings' ? <Badge tone="info" size="sm">Résultats</Badge> : <Badge tone="accent" size="sm">Discours</Badge>}</td>
+                  <td>{i.kind === 'earnings' ? <Badge tone="info" size="sm">Résultats</Badge> : i.kind === 'release' ? <Badge tone="neutral" size="sm">Publication</Badge> : <Badge tone="accent" size="sm">Discours</Badge>}</td>
                   <td style={{ color: 'var(--color-text-1)' }}>{i.kind === 'earnings' ? <><strong style={mono}>{i.ticker}</strong> {i.title}</> : i.title}</td>
-                  <td style={{ color: 'var(--color-text-2)' }}>{i.kind === 'earnings' ? (i.timing === 'bmo' ? 'Avant l’ouverture' : 'Après la clôture') : (i.time_et ? `${i.time_et} à New York` : '—')}</td>
+                  <td style={{ color: 'var(--color-text-2)' }}>{i.kind === 'earnings' ? (i.timing === 'bmo' ? 'Avant l’ouverture' : 'Après la clôture') : (i.time_et ? `${i.time_et} à New York` : i.kind === 'release' ? `${SCHEDULED_BY_CODE.get(i.release_code as ScheduledCode)?.timeEt ?? '—'} à New York (habituelle)` : '—')}</td>
                   <td style={{ textAlign: 'right' }}>
                     <Button variant="ghost" size="sm" disabled={busy} onClick={() => send('DELETE', undefined, `?id=${encodeURIComponent(i.id)}`)}>Supprimer</Button>
                   </td>
