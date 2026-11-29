@@ -230,7 +230,7 @@ Arrêté le 27/11/2026. Page `/dashboard/marches/calendrier` (`?vue=jour|semaine
   | FOMC (décision, conférence, minutes) | table officielle de la Fed (`lib/market/central-banks.ts`) | domaine public |
   | Fériés et clôtures anticipées | table de la page Sessions + confirmations de l'admin | — |
   | Résultats d'entreprises, discours de la Fed | saisis par l'admin (Agenda Terminal) | — |
-  - Écartés : fichier iCalendar du BLS (refusé aux clients automatiques, HTTP 403) ; le Census n'en publie pas ; aucune source officielle des discours **à venir** des gouverneurs (le flux RSS de la Fed ne couvre que les discours prononcés) → saisie admin ; ISM, Conference Board, Université du Michigan (sous licence) ; consensus (sous licence).
+  - Écartés : fichier iCalendar du BLS (refusé aux clients automatiques, HTTP 403) ; le Census n'en publie pas ; aucune source officielle des discours **à venir** des gouverneurs (le flux RSS de la Fed ne couvre que les discours prononcés) → saisie admin ; consensus (sous licence). ISM, Conference Board, Université du Michigan : écartés le 27/11, ajoutés le 29/11 **sans chiffre** (voir ci-dessous).
 - **Heures** : celles du fichier du BEA quand il les donne ; sinon l'heure habituelle de l'agence (BLS et Census 8:30 ou 10:00 ET, Fed G.17 9:15 ET), signalée « heure habituelle ». Adjudications : heure de clôture des offres compétitives (13:00 ET). Fed : décision 14:00, conférence 14:30, minutes 14:00 ET.
 - **Impact « fort »** (ce qui fait bouger NQ et YM) : IPC, rapport sur l'emploi (NFP), PCE (revenus et dépenses), PIB, ventes au détail, décision de la Fed et conférence de presse. **Moyen** : PPI, inscriptions au chômage, JOLTS, coût de l'emploi, minutes de la Fed, discours de la Fed, adjudications à 10 et 30 ans, résultats des grosses capitalisations. **Faible** : production industrielle, mises en chantier, ventes de logements neufs, balance commerciale, prix à l'importation, dépenses de construction.
 - **Chiffre publié** : affiché dès que FRED l'a mis en ligne (date de mise en ligne ≥ date de la publication), avec le précédent, sans consensus. Lu à la consultation, sans cron : rien avant l'annonce, cache partagé de 60 s pendant les 3 h qui suivent, puis 1 h (`lib/market/calendar/figure.ts`). Taux des adjudications : cache de 5 min.
@@ -238,6 +238,26 @@ Arrêté le 27/11/2026. Page `/dashboard/marches/calendrier` (`?vue=jour|semaine
 - **Fenêtres ATP** : ±15 min autour des événements à fort impact, fusionnées quand elles se touchent (décision 14:00 + conférence 14:30 → 13:45–14:45 ET).
 - **Page Sessions & horaires** : les créneaux 8:30 et 10:00 des « rendez-vous de la journée US » affichent les vraies publications du jour, ou « Aucune publication ».
 - **Résultats : liste de départ (pondérations du Nasdaq-100 et du Dow)** : Apple, Microsoft, Nvidia, Amazon, Alphabet, Meta, Broadcom, Tesla, Costco, Netflix, AMD, Goldman Sachs, UnitedHealth, Home Depot, Caterpillar, Visa, JPMorgan, Salesforce, McDonald's, Boeing.
+
+## Publications privées et EIA (29/11/2026)
+
+L'heure d'une publication est une information publique ; son chiffre, pour les organismes privés, est sous licence. On affiche l'événement, son impact et, s'il est fort, la fenêtre ATP ; colonne « Publié » : tiret, infobulle « chiffre sous licence, non affiché ». Jamais de chiffre ni de consensus. Dates calculées dans `lib/market/calendar/scheduled.ts` (règle → exceptions publiées → corrections de l'admin), vérifiées le 29/11 contre les publications des organismes.
+
+| Publication | Règle (heure de New York) | Impact | Calendrier officiel |
+|---|---|---|---|
+| ISM manufacturier | 1er jour ouvré du mois, 10:00 | Fort | ismworld.org (Report On Business) |
+| ISM services | 3e jour ouvré, 10:00 | Fort | ismworld.org |
+| ADP (emploi privé) | mercredi de la semaine du rapport sur l'emploi, 8:15 | Moyen | adpemploymentreport.com |
+| Conference Board (confiance) | dernier mardi, 10:00 ; exception 22/12/2026 publiée | Moyen | conference-board.org |
+| Université du Michigan | définitif : dates FRED (publication 91) ; provisoire 2 semaines avant ; 10:00 | Moyen | sca.isr.umich.edu |
+| PMI S&P Global (définitifs) | 1er (manufacturier) et 3e (services) jour ouvré, 9:45 | Faible | pmi.spglobal.com |
+| PMI de Chicago | dernier jour ouvré, 9:45 | Faible | MNI / ISM-Chicago |
+| Stocks de pétrole EIA (chiffre public) | mercredi 10:30 ; jeudi 12:00 après un lundi férié (tableau EIA) | Faible | eia.gov, schedule.php |
+
+- Jours ouvrés : jours de semaine où le NYSE est ouvert. Écart connu : S&P Global a publié le 3/04/2026 (Vendredi saint, NYSE fermé) → corriger dans Agenda Terminal le cas échéant.
+- **Corrections** : Agenda Terminal, type « Date d'une publication » (`market_agenda_items.kind = release`, `release_code`, migration `20261129000002`) : la date saisie remplace l'occurrence calculée la plus proche (±10 jours), sinon elle s'ajoute (ex. PMI flash S&P Global, sans règle publiée).
+- **Publiques ajoutées** (FRED) : commandes de biens durables (Census, publication 95, rapport avancé vers le 25 à 8:30, Moyen), indice manufacturier de la Fed de Philadelphie (publication 351, 3e jeudi 8:30, Faible). Stocks EIA : fichier ouvert `ir.eia.gov/wpsr/table1.csv` (variation des stocks commerciaux de brut, sans clé d'API). Rapport sur l'emploi : taux de chômage (UNRATE) et salaire horaire moyen (CES0500000003) en plus des créations d'emplois.
+- Hors périmètre : publications hors États-Unis, discours de la BCE.
 
 ## Agenda Terminal (admin, lot D, partie 2)
 

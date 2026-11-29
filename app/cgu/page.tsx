@@ -44,6 +44,7 @@ export default function CguPage() {
         <Article title="4. Données">
           <p>Les données proviennent principalement de sources publiques officielles (Federal Reserve Bank of St. Louis via FRED®, BLS, BEA, CFTC, BCE, Trésor américain…). Elles sont mises à jour automatiquement une fois par jour, en différé. <strong style={strong}>Aucune cotation n’est fournie en temps réel.</strong></p>
           <p>La saisonnalité est calculée à partir des données historiques publiées par Robert Shiller (université Yale).</p>
+          <p>Certaines publications privées (ISM, ADP, S&amp;P Global, PMI de Chicago, Conference Board, Université du Michigan) n’apparaissent qu’avec leur horaire : leurs chiffres, sous licence, ne sont pas affichés.</p>
           <p>Certaines informations (dates de résultats, discours, horaires exceptionnels des marchés) sont saisies à la main et peuvent changer.</p>
           <p>Les indicateurs calculés par ATP (score de sentiment, percentiles COT, saisonnalité) reposent sur des données historiques : les performances passées ne préjugent pas des performances futures.</p>
           <p>ATP ne garantit ni l’exactitude, ni l’exhaustivité, ni la disponibilité continue des données. Avant toute décision, il faut vérifier l’information auprès de la source officielle.</p>

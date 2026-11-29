@@ -131,7 +131,7 @@ export default async function ActusPage({ searchParams }: { searchParams: Promis
             </p>
           )}
           <p style={{ ...mono, fontSize: 10, color: 'var(--color-text-3)', margin: '0.75rem 0 0 0', lineHeight: 1.6 }}>
-            Lignes rédigées par ATP dès qu’un chiffre du calendrier est en ligne (BLS, BEA, Census, DOL, Fed, via FRED). Sans consensus.
+            Lignes rédigées par ATP dès qu’un chiffre public du calendrier est en ligne (BLS, BEA, Census, DOL, Fed, via FRED ; stocks de pétrole de l’EIA). Sans consensus ; aucun chiffre sous licence (ISM, ADP, PMI…).
           </p>
           <Link href="/dashboard/marches/calendrier" style={{ ...link, display: 'inline-block', marginTop: 10 }}>Calendrier complet →</Link>
         </Card>
@@ -180,7 +180,7 @@ export default async function ActusPage({ searchParams }: { searchParams: Promis
           <li><strong style={{ color: 'var(--color-text-1)' }}>Fed</strong> · flux RSS officiels (communiqués, discours, témoignages) de <a href="https://www.federalreserve.gov/feeds/feeds.htm" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-text-1)' }}>federalreserve.gov</a>, domaine public.</li>
           <li><strong style={{ color: 'var(--color-text-1)' }}>BCE</strong> · flux RSS officiel de <a href="https://www.ecb.europa.eu/home/html/rss.en.html" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-text-1)' }}>ecb.europa.eu</a>. Source : Banque centrale européenne ; ces informations sont disponibles gratuitement sur le site de la BCE.</li>
           <li><strong style={{ color: 'var(--color-text-1)' }}>Trésor US</strong> · résultats des adjudications de notes et d’obligations d’après <a href="https://www.treasurydirect.gov/auctions/" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-text-1)' }}>TreasuryDirect</a> (Bureau of the Fiscal Service), lignes rédigées par ATP.</li>
-          <li><strong style={{ color: 'var(--color-text-1)' }}>Agences US</strong> · chiffres du calendrier via FRED (BLS, BEA, Census, DOL, Fed).</li>
+          <li><strong style={{ color: 'var(--color-text-1)' }}>Agences US</strong> · chiffres du calendrier via FRED (BLS, BEA, Census, DOL, Fed) et fichier de l’EIA (stocks de pétrole).</li>
           <li><strong style={{ color: 'var(--color-text-1)' }}>BoJ</strong> · pas de reprise (ses conditions excluent la reproduction commerciale) : <a href="https://www.boj.or.jp/en/whatsnew/index.htm" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-text-1)' }}>nouveautés sur le site de la BoJ</a>.</li>
         </ul>
         <p style={{ fontSize: 11, color: 'var(--color-text-3)', margin: '0.75rem 0 0 0' }}>Titres et résumés tels que publiés par chaque institution (souvent en anglais), avec un lien vers le texte officiel. Aucune presse, aucune dépêche d’agence.</p>

@@ -16,6 +16,7 @@ import {
 import { IMPACT_LABEL } from '@/lib/market/calendar/releases'
 import { calendarHref, formatFigure, parseCalendarParams, toggle } from '@/lib/market/calendar/view'
 import type { PublishedFigure } from '@/lib/market/calendar/figure'
+import { EIA_SCHEDULE_URL, EIA_TABLE1_URL } from '@/lib/market/calendar/eia'
 import { isIngestLate, requestClock } from '@/lib/market/freshness'
 import { BEA_ICS_URL } from '@/lib/market/calendar/sources'
 import { addDays, dateKey, formatDateKey, formatDayShort, formatDuration, formatTime, timeZoneLabel } from '@/lib/time'
@@ -68,7 +69,7 @@ export default async function CalendrierPage({ searchParams }: { searchParams: P
     <PageHeader
       breadcrumb={<>Marchés · Agenda</>}
       title="Calendrier économique"
-      subtitle={`Heures de ${timeZoneLabel(tz)} · publications officielles US, sans consensus · fenêtres ATP de ±15 min autour des annonces fortes`}
+      subtitle={`Heures de ${timeZoneLabel(tz)} · publications US, sans consensus · fenêtres ATP de ±15 min autour des annonces fortes`}
       actions={
         <nav aria-label="Vue" className="flex flex-wrap items-center gap-1.5">
           <Link href={calendarHref(p, { view: 'jour', from: today })} aria-current={p.view === 'jour' ? 'page' : undefined} className="inline-flex items-center min-h-11 md:min-h-0" style={chip(p.view === 'jour')}>Aujourd’hui</Link>
@@ -195,10 +196,10 @@ export default async function CalendrierPage({ searchParams }: { searchParams: P
       )}
 
       <p style={{ fontSize: 11, color: 'var(--color-text-3)', margin: 0, lineHeight: 1.6 }}>
-        Chiffres officiels uniquement, mis à jour quelques minutes après l’annonce ; pas de consensus des économistes (données sous licence). Heures : celles des agences (fichier du BEA quand il les donne, sinon l’heure habituelle de publication). Résultats d’entreprises et discours de la Fed : saisis par l’équipe ATP.
+        Chiffres officiels uniquement, mis à jour quelques minutes après l’annonce ; pas de consensus des économistes (données sous licence). Publications privées (ISM, ADP, S&P Global, PMI de Chicago, Conference Board, Université du Michigan) : heure seulement, leurs chiffres sont sous licence et ne sont pas affichés ; dates calculées d’après la règle publiée par chaque organisme et vérifiées par l’équipe ATP. Heures : celles des agences (fichier du BEA quand il les donne, sinon l’heure habituelle de publication). Résultats d’entreprises et discours de la Fed : saisis par l’équipe ATP.
       </p>
       <footer style={{ ...mono, fontSize: 'var(--text-label)', color: 'var(--color-text-3)', lineHeight: 1.7 }}>
-        Sources : dates des publications et chiffres via FRED (BLS, BEA, Census, Département du Travail, Fed) ; heures du BEA (<a href={BEA_ICS_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-text-2)' }}>calendrier officiel</a>) ; adjudications : TreasuryDirect (Trésor américain) ; réunions de la Fed : federalreserve.gov ; fériés : NYSE.
+        Sources : dates des publications et chiffres via FRED (BLS, BEA, Census, Département du Travail, Fed, Fed de Philadelphie) ; heures du BEA (<a href={BEA_ICS_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-text-2)' }}>calendrier officiel</a>) ; stocks de pétrole : EIA (<a href={EIA_TABLE1_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-text-2)' }}>Weekly Petroleum Status Report</a>, <a href={EIA_SCHEDULE_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-text-2)' }}>calendrier</a>) ; adjudications : TreasuryDirect (Trésor américain) ; réunions de la Fed : federalreserve.gov ; fériés : NYSE ; dates des publications privées : calendriers des organismes.
       </footer>
       <SourceMentions fred />
     </div>
