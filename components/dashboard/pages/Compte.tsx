@@ -11,6 +11,14 @@ import {
   EXPERIENCE_OPTIONS, INSTRUMENT_OPTIONS, PROFILE_SAVE_ERROR, buildProfileUpdate, knownOption, profileSaveError,
 } from '@/lib/account/profile-update'
 
+/**
+ * Interrupteurs de notification (rappel checklist, rappel saisie, messages) :
+ * état local seulement, aucune notification n'est envoyée. Masqués jusqu'à
+ * ce qu'une vraie fonction existe ; passer à true pour les réafficher.
+ * Suivi : docs/SUIVI.md.
+ */
+const SHOW_NOTIFICATION_SETTINGS = false
+
 export default function Compte() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
@@ -241,7 +249,9 @@ export default function Compte() {
         {/* Fuseau horaire (ancre #fuseau, lien « Ton heure » de Marchés) */}
         <TimeZoneSettings />
 
-        {/* Notifications */}
+        {/* Notifications : masquées tant qu'aucune notification n'est envoyée
+            (SHOW_NOTIFICATION_SETTINGS, docs/SUIVI.md). Code conservé. */}
+        {SHOW_NOTIFICATION_SETTINGS && (
         <Card>
           <h2 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', margin: '0 0 16px 0', textTransform: 'uppercase', letterSpacing: '0.06em', paddingBottom: 12, borderBottom: '1px solid var(--border, rgba(255,255,255,0.07))' }}>
             Notifications
@@ -295,6 +305,7 @@ export default function Compte() {
             </div>
           ))}
         </Card>
+        )}
 
         {/* Accès Whop */}
         {(whopEmail || whopLink) && (

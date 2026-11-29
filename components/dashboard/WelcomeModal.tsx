@@ -34,7 +34,7 @@ const steps = [
   {
     icon: '⚙️',
     title: 'Paramètre ton compte',
-    desc: 'Configure ton instrument principal, ton expérience et tes notifications dans "Mon compte" pour une expérience adaptée.',
+    desc: 'Configure ton instrument principal et ton expérience dans "Mon compte" pour une expérience adaptée.',
   },
 ]
 
