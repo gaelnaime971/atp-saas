@@ -227,7 +227,7 @@ body::before{content:'';position:fixed;top:-200px;left:50%;transform:translateX(
           <Field label="Activité" value="Prestation de formation et accompagnement en trading" />
           <Field label="Responsable de publication" value="Gaël Naime" />
           <Field label="Email de contact" value={CONTACT_EMAIL} />
-          <Field label="Hébergeur du site" value="Vercel Inc. — 340 S Lemon Ave #4133, Walnut, CA 91789, USA" />
+          <Field label="Hébergeur du site" value="Vercel Inc. — 440 N Barranca Avenue #4133, Covina, CA 91723, États-Unis" />
 
           <p style={{ marginTop: 18, fontSize: 12, color: '#777', lineHeight: 1.7 }}>
             Le présent site est édité par Omega Investment, société immatriculée au Registre du Commerce et des Sociétés sous le numéro SIREN 919 495 424. Conformément à la loi pour la confiance dans l&apos;économie numérique (LCEN) du 21 juin 2004, l&apos;ensemble des informations légales est mis à disposition des utilisateurs.
