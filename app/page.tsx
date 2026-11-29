@@ -1456,12 +1456,20 @@ export default function LandingPage() {
           }}
         >
           <span>© 2026 Alpha Trading Pro · Tous droits réservés</span>
-          <Link
-            href="#"
-            style={{ color: 'var(--color-text-3)', textDecoration: 'none' }}
-          >
-            Mentions légales
-          </Link>
+          <span style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+            <Link
+              href="/cgu"
+              style={{ color: 'var(--color-text-3)', textDecoration: 'none' }}
+            >
+              Conditions d’utilisation
+            </Link>
+            <Link
+              href="#"
+              style={{ color: 'var(--color-text-3)', textDecoration: 'none' }}
+            >
+              Mentions légales
+            </Link>
+          </span>
         </div>
       </footer>
 

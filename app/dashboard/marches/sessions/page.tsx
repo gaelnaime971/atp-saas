@@ -4,6 +4,7 @@ import { getMemberTimeZone } from '@/lib/time-server'
 import { createClient } from '@/lib/supabase/server'
 import { requireMarketsViewer } from '@/lib/terminal/viewer-server'
 import { assembleCalendar } from '@/lib/market/calendar/assemble'
+import { SourceMentions } from '@/components/terminal/data/DataNotices'
 import { requestClock } from '@/lib/market/freshness'
 import { addDays, dateKey } from '@/lib/time'
 
@@ -30,12 +31,16 @@ export default async function SessionsPage() {
     : { data: null }
   const isAdmin = profile?.role === 'admin'
 
+  // Heures des publications : dates via FRED (releases/dates) → mention FRED.
   return (
-    <SessionsBoard
-      serverTimeZone={timeZone}
-      settingsHref={isAdmin ? undefined : '/dashboard?page=compte#fuseau'}
-      specialDays={cal.specialDays}
-      publications={publications}
-    />
+    <div className="flex flex-col gap-5">
+      <SessionsBoard
+        serverTimeZone={timeZone}
+        settingsHref={isAdmin ? undefined : '/dashboard?page=compte#fuseau'}
+        specialDays={cal.specialDays}
+        publications={publications}
+      />
+      <div style={{ maxWidth: '84rem' }}><SourceMentions fred /></div>
+    </div>
   )
 }

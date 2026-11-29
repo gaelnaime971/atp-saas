@@ -43,13 +43,18 @@ export function SourceMentions({ fred = false, cftc = false, providers = [] }: {
           Source : <a href={CFTC_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-text-2)' }}>{CFTC_SOURCE}</a>. Positions du mardi, publiées en principe le vendredi suivant.
         </p>
       )}
-      {fred && (
-        <p style={{ margin: 0 }}>
-          {FRED_NOTICE}{' '}
-          En utilisant ces pages, tu acceptes les{' '}
-          <a href={FRED_TERMS_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-text-2)' }}>conditions d’utilisation de l’API FRED</a>.
-        </p>
-      )}
+      {fred && <FredNotice />}
     </footer>
+  )
+}
+
+/** Mention FRED exigée, avec le lien vers les conditions de l'API, partout où une donnée FRED s'affiche. */
+export function FredNotice() {
+  return (
+    <p style={{ margin: 0 }}>
+      {FRED_NOTICE}{' '}
+      <a href={FRED_TERMS_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-text-2)' }}>Conditions d’utilisation de l’API FRED®</a>
+      {' '}: en utilisant ces pages, tu les acceptes.
+    </p>
   )
 }

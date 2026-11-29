@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { canSeeTerminal } from '@/lib/terminal/access'
 import { hasDashboardAccess, INACTIVE_PATH, readAccessProfile } from '@/lib/access/member-access'
+import { PUBLIC_ROUTES, isPublicRoute as isPublicPath } from '@/lib/access/public-routes'
 
 export async function proxy(request: NextRequest) {
   // Jarvis (POC gated par JARVIS_ENABLED + JARVIS_ALLOWED_EMAILS) gère
@@ -42,8 +43,9 @@ export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname
 
   // Public routes
-  const publicRoutes = ['/login', '/admin/login', '/admin/setup', '/invite', '/logout', '/offre', '/methode-atp', '/trading-night-guadeloupe', '/paiement', '/padel', '/koh-samui', '/marches', '/maquettes', '/whop', '/aaron']
-  const isPublicRoute = publicRoutes.some(route => pathname.startsWith(route))
+  // Liste partagée et testée : lib/access/public-routes.
+  const publicRoutes: readonly string[] = PUBLIC_ROUTES
+  const isPublicRoute = isPublicPath(pathname, publicRoutes)
   const isApiRoute = pathname.startsWith('/api')
 
   // Not authenticated → redirect to appropriate login

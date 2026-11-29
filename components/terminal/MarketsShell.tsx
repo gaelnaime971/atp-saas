@@ -1,7 +1,9 @@
 'use client'
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
+import { CGU_PATH } from '@/lib/legal/editor'
 import AppShell from '@/components/ui/AppShell'
 import CommandPalette from '@/components/ui/CommandPalette'
 import TraderSidebarFooter from '@/components/dashboard/TraderSidebarFooter'
@@ -94,6 +96,10 @@ export default function MarketsShell({ viewer, children }: { viewer: Exclude<Ter
       }
     >
       {children}
+      <footer style={{ maxWidth: '84rem', marginTop: '2rem', paddingTop: '1rem', borderTop: '1px solid var(--color-border-subtle)', fontFamily: 'var(--font-data)', fontSize: 'var(--text-label)', color: 'var(--color-text-3)', lineHeight: 1.7 }}>
+        Outil d’analyse, pas un conseil en investissement ·{' '}
+        <Link href={CGU_PATH} style={{ color: 'var(--color-text-2)' }}>Conditions d’utilisation</Link>
+      </footer>
     </AppShell>
   )
 }

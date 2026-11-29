@@ -10,7 +10,8 @@ import { readCot, readSeries } from '@/lib/market/read'
 import { assembleCalendar } from '@/lib/market/calendar/assemble'
 import { IMPACT_LABEL } from '@/lib/market/calendar/releases'
 import { BANKS, bojObservations, nextMeeting, type BankCode } from '@/lib/market/central-banks'
-import { CFTC_SOURCE, CFTC_URL, COT_MARKETS, FRED_EXCLUDED, FRED_NOTICE, FRED_TERMS_URL } from '@/lib/market/catalog'
+import { CFTC_SOURCE, CFTC_URL, COT_MARKETS, FRED_EXCLUDED } from '@/lib/market/catalog'
+import { FredNotice } from '@/components/terminal/data/DataNotices'
 import { COT_CATEGORIES, cotSnapshot, marketRows, percentileReading } from '@/lib/market/cot'
 import { fedLiquidity, macroFigure } from '@/lib/market/macro'
 import {
@@ -334,10 +335,7 @@ export default async function OverviewPage() {
           <a href={CFTC_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-text-2)' }}>{CFTC_SOURCE}</a> ;
           S&P 500 : statistiques calculées d’après Robert J. Shiller. Aucune cotation. Outil d’analyse, pas un conseil en investissement.
         </p>
-        <p style={{ margin: 0 }}>
-          {FRED_NOTICE} En utilisant ces pages, tu acceptes les{' '}
-          <a href={FRED_TERMS_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-text-2)' }}>conditions d’utilisation de l’API FRED</a>.
-        </p>
+        <FredNotice />
       </footer>
     </div>
   )

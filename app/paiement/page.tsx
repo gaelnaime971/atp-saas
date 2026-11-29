@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 
 const STRIPE_LINK = 'https://buy.stripe.com/8x2dR99dH9ndbJAd5EdUY07'
 const CONTACT_EMAIL = 'omega.investment971@gmail.com'
@@ -183,6 +184,12 @@ body::before{content:'';position:fixed;top:-200px;left:50%;transform:translateX(
             <p>Les présentes CGV sont soumises au droit français. En cas de litige, les parties s&apos;engagent à rechercher une solution amiable. À défaut, le litige sera porté devant les juridictions compétentes du ressort du siège social d&apos;Omega Investment.</p>
           </div>
         </Section>
+
+        {/* Conditions d'utilisation de l'espace membre (page publique /cgu) */}
+        <Link href="/cgu" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '16px 24px', marginBottom: 12, background: 'var(--color-surface-1)', border: '1px solid var(--color-border-subtle)', borderRadius: 14, textDecoration: 'none' }}>
+          <span style={{ fontFamily: 'Orbitron, sans-serif', fontSize: 14, fontWeight: 700, color: 'var(--color-text-1)', letterSpacing: '0.06em' }}>Conditions d’utilisation de l’espace membre</span>
+          <span style={{ color: G, fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' }}>Lire →</span>
+        </Link>
 
         {/* Politique remboursement */}
         <Section id="refund" title="↩️ Politique de remboursement">
