@@ -7,6 +7,7 @@ import Button from '@/components/ui/Button'
 import AvatarUpload from '@/components/ui/AvatarUpload'
 import TimeZoneSettings from '@/components/time/TimeZoneSettings'
 import type { Profile } from '@/lib/types'
+import { buildProfileUpdate, profileSaveError, PROFILE_SAVE_ERROR } from '@/lib/account/profile-update'
 
 const experienceOptions = [
   'Debutant (< 1 an)',
@@ -32,6 +33,7 @@ export default function Compte() {
   const [instrument, setInstrument] = useState(instrumentOptions[0])
   const [saving, setSaving] = useState(false)
   const [saveSuccess, setSaveSuccess] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   // Billing
@@ -104,26 +106,27 @@ export default function Compte() {
     if (!profile) return
     setSaving(true)
     setSaveSuccess(false)
+    setSaveError(null)
 
     try {
-      const fullName = `${firstName.trim()} ${lastName.trim()}`.trim()
-      const { error } = await supabase
+      // .select('id') : on vérifie qu'une ligne a bien été modifiée.
+      const { data, error } = await supabase
         .from('profiles')
-        .update({
-          full_name: fullName,
-          billing_company: billingCompany.trim() || null,
-          billing_address: billingAddress.trim() || null,
-          billing_siren: billingSiren.trim() || null,
-          billing_vat: billingVat.trim() || null,
-        })
+        .update(buildProfileUpdate({ firstName, lastName, billingCompany, billingAddress, billingSiren, billingVat }))
         .eq('id', profile.id)
+        .select('id')
 
-      if (!error) {
+      const message = profileSaveError({ error, data })
+      if (message) {
+        if (error) console.error('Save profile error:', error.code, error.message)
+        setSaveError(message)
+      } else {
         setSaveSuccess(true)
         setTimeout(() => setSaveSuccess(false), 3000)
       }
     } catch (err) {
       console.error('Save profile error:', err)
+      setSaveError(PROFILE_SAVE_ERROR)
     } finally {
       setSaving(false)
     }
@@ -233,6 +236,9 @@ export default function Compte() {
         <Button variant="primary" onClick={handleSave} loading={saving}>
           {saveSuccess ? 'Profil mis a jour' : 'Enregistrer'}
         </Button>
+        {saveError && (
+          <p role="alert" style={{ fontSize: 12, color: 'var(--color-loss)', margin: '10px 0 0 0', lineHeight: 1.5 }}>{saveError}</p>
+        )}
       </Card>
 
       {/* Right side */}
@@ -373,6 +379,9 @@ export default function Compte() {
           <Button variant="primary" onClick={handleSave} loading={saving}>
             {saveSuccess ? 'Sauvegardé' : 'Enregistrer'}
           </Button>
+          {saveError && (
+            <p role="alert" style={{ fontSize: 12, color: 'var(--color-loss)', margin: '10px 0 0 0', lineHeight: 1.5 }}>{saveError}</p>
+          )}
         </Card>
 
         {/* Zone danger */}
