@@ -1464,7 +1464,7 @@ export default function LandingPage() {
               Conditions d’utilisation
             </Link>
             <Link
-              href="#"
+              href="/mentions-legales"
               style={{ color: 'var(--color-text-3)', textDecoration: 'none' }}
             >
               Mentions légales

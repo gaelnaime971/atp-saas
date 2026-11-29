@@ -9,7 +9,7 @@ export const PUBLIC_ROUTES = [
   '/trading-night-guadeloupe', '/paiement', '/padel', '/koh-samui', '/marches', '/maquettes',
   '/whop', '/aaron',
   // Pages légales : lisibles sans connexion.
-  '/cgu',
+  '/cgu', '/mentions-legales',
 ] as const
 
 /** Pages qui demandent une connexion, par préfixe (le proxy renvoie vers /login ou /admin/login). */

@@ -34,7 +34,7 @@ describe('classement des pages', () => {
     expect(all.filter(p => isPublicRoute(p) && isProtectedPage(p))).toEqual([])
   })
   it('les pages légales existent et sont publiques', () => {
-    for (const p of ['/cgu', '/paiement']) {
+    for (const p of ['/cgu', '/mentions-legales', '/paiement']) {
       expect(all, p).toContain(p)
       expect(isPublicRoute(p), p).toBe(true)
     }
