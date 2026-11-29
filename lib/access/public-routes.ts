@@ -10,13 +10,14 @@ export const PUBLIC_ROUTES = [
   '/whop', '/aaron',
   // Pages légales : lisibles sans connexion.
   '/cgu', '/mentions-legales',
+  // Lien de désabonnement des e-mails : n'agit que sur un jeton signé
+  // HMAC (lib/email/unsubscribe), rien de personnel sans jeton valide.
+  '/unsubscribe',
 ] as const
 
 /** Pages qui demandent une connexion, par préfixe (le proxy renvoie vers /login ou /admin/login). */
 export const PROTECTED_PREFIXES = [
   '/admin/dashboard', '/dashboard', '/jarvis',
-  // Désabonnement e-mail : non listé dans les routes publiques à ce jour.
-  '/unsubscribe',
 ] as const
 
 export function isProtectedPage(pathname: string): boolean {
