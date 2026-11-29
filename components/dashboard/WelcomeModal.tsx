@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import Modal from '@/components/ui/Modal'
+import { updateFailed } from '@/lib/account/profile-update'
 
 interface WelcomeModalProps {
   userId: string
@@ -40,11 +41,20 @@ const steps = [
 
 export default function WelcomeModal({ userId, firstName, onClose }: WelcomeModalProps) {
   const [closing, setClosing] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   async function handleClose() {
+    // Après un échec déjà affiché, le membre peut fermer quand même.
+    if (saveError) { onClose(); return }
     setClosing(true)
     const supabase = createClient()
-    await supabase.from('profiles').update({ onboarded: true }).eq('id', userId)
+    const result = await supabase.from('profiles').update({ onboarded: true }).eq('id', userId).select('id')
+    if (updateFailed(result)) {
+      if (result.error) console.error('Welcome onboarded error:', result.error.code, result.error.message)
+      setSaveError('Ton choix n’a pas pu être enregistré : cet écran pourra réapparaître à ta prochaine visite.')
+      setClosing(false)
+      return
+    }
     onClose()
   }
 
@@ -186,6 +196,9 @@ export default function WelcomeModal({ userId, firstName, onClose }: WelcomeModa
           >
             C&apos;est parti ! 🚀
           </button>
+          {saveError && (
+            <p role="alert" style={{ fontSize: 12, color: 'var(--color-loss)', margin: '10px 0 0 0', lineHeight: 1.5 }}>{saveError}</p>
+          )}
           <p
             style={{
               fontSize: 11,

@@ -2,6 +2,9 @@
 
 import { useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { updateFailed } from '@/lib/account/profile-update'
+
+const AVATAR_SAVE_ERROR = 'Photo non enregistrée : réessaie dans un instant.'
 
 interface AvatarUploadProps {
   userId: string
@@ -14,6 +17,7 @@ interface AvatarUploadProps {
 export default function AvatarUpload({ userId, currentUrl, name, size = 80, onUploaded }: AvatarUploadProps) {
   const [uploading, setUploading] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const supabase = createClient()
 
@@ -29,6 +33,7 @@ export default function AvatarUpload({ userId, currentUrl, name, size = 80, onUp
   async function handleFile(file: File) {
     if (!file.type.startsWith('image/')) return
     setUploading(true)
+    setSaveError(null)
     setPreview(URL.createObjectURL(file))
 
     const ext = file.name.split('.').pop() || 'jpg'
@@ -39,6 +44,7 @@ export default function AvatarUpload({ userId, currentUrl, name, size = 80, onUp
     if (error) {
       console.error('Avatar upload error:', error)
       setPreview(null)
+      setSaveError(AVATAR_SAVE_ERROR)
       setUploading(false)
       return
     }
@@ -46,8 +52,15 @@ export default function AvatarUpload({ userId, currentUrl, name, size = 80, onUp
     const { data } = supabase.storage.from('avatars').getPublicUrl(path)
     const url = `${data.publicUrl}?t=${Date.now()}`
 
-    // Update profile
-    await supabase.from('profiles').update({ avatar_url: url }).eq('id', userId)
+    // Update profile : une ligne doit être modifiée, sinon message.
+    const result = await supabase.from('profiles').update({ avatar_url: url }).eq('id', userId).select('id')
+    if (updateFailed(result)) {
+      if (result.error) console.error('Avatar profile error:', result.error.code, result.error.message)
+      setPreview(null)
+      setSaveError(AVATAR_SAVE_ERROR)
+      setUploading(false)
+      return
+    }
     onUploaded(url)
     window.dispatchEvent(new CustomEvent('avatar-updated', { detail: { userId, url } }))
     setUploading(false)
@@ -120,6 +133,9 @@ export default function AvatarUpload({ userId, currentUrl, name, size = 80, onUp
       </button>
       {uploading && (
         <span style={{ fontSize: 10, color: 'var(--text3)' }}>Upload...</span>
+      )}
+      {saveError && (
+        <span role="alert" style={{ fontSize: 11, color: 'var(--color-loss)', textAlign: 'center', maxWidth: 200 }}>{saveError}</span>
       )}
     </div>
   )

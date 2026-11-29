@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { updateFailed } from '@/lib/account/profile-update'
 import {
   DEFAULT_TIME_ZONE, browserTimeZone, isEmptyTimeZone, isValidTimeZone, resolveTimeZone,
   type TimeZoneSource,
@@ -56,8 +57,8 @@ export function MemberTimeZoneProvider({ children }: { children: ReactNode }) {
             // Condition sur la valeur lue : ne pas écraser un réglage fait
             // entre-temps (autre onglet).
             const base = supabase.from('profiles').update({ timezone: browserTz }).eq('id', user.id)
-            const { error } = await (profileTz === null ? base.is('timezone', null) : base.eq('timezone', profileTz))
-            if (!error) profileTz = browserTz
+            const result = await (profileTz === null ? base.is('timezone', null) : base.eq('timezone', profileTz)).select('id')
+            if (!updateFailed(result)) profileTz = browserTz
           }
         }
       } catch {
@@ -72,8 +73,10 @@ export function MemberTimeZoneProvider({ children }: { children: ReactNode }) {
     const value = tz.trim()
     if (!isValidTimeZone(value)) throw new Error('Fuseau invalide')
     if (!userId) throw new Error('Session absente')
-    const { error } = await createClient().from('profiles').update({ timezone: value }).eq('id', userId)
-    if (error) throw error
+    // Une ligne doit être modifiée : sinon TimeZoneSettings affiche l'erreur.
+    const result = await createClient().from('profiles').update({ timezone: value }).eq('id', userId).select('id')
+    if (result.error) throw result.error
+    if (updateFailed(result)) throw new Error('Fuseau non enregistré')
     setState(s => ({ ...s, profileTz: value }))
   }, [userId])
 

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
-  EXPERIENCE_OPTIONS, INSTRUMENT_OPTIONS, MEMBER_PROFILE_COLUMNS, PROFILE_SAVE_ERROR, buildProfileUpdate, knownOption, profileSaveError,
+  EXPERIENCE_OPTIONS, INSTRUMENT_OPTIONS, MEMBER_PROFILE_COLUMNS, PROFILE_SAVE_ERROR, buildProfileUpdate, knownOption, profileSaveError, updateFailed,
 } from './profile-update'
 
 // « Mon compte » : le membre ne modifie que des colonnes non protégées,
@@ -67,6 +67,28 @@ describe('déclencheur protect_profile_privileged_columns (dernière version)', 
   })
 })
 
+// Toutes les écritures d'un membre sur sa ligne profiles hors contrat :
+// nom et réglages, avatar, écran de bienvenue, fuseau horaire.
+const MEMBER_WRITERS = [
+  'components/dashboard/pages/Compte.tsx',
+  'components/ui/AvatarUpload.tsx',
+  'components/dashboard/WelcomeModal.tsx',
+  'components/time/MemberTimeZone.tsx',
+]
+
+describe('écritures du membre : erreur et « zéro ligne » toujours détectées', () => {
+  for (const f of MEMBER_WRITERS) {
+    it(f, () => {
+      const src = readFileSync(path.resolve(__dirname, '../..', f), 'utf8')
+      const updates = [...src.matchAll(/from\('profiles'\)\s*\.update\(/g)].length
+      const checked = [...src.matchAll(/\.update\([^)]*\)[\s\S]{0,160}?\.select\('id'\)/g)].length
+      expect(updates, 'au moins une écriture').toBeGreaterThan(0)
+      expect(checked, 'chaque UPDATE demande la ligne modifiée').toBe(updates)
+      expect(src).toMatch(/updateFailed\(|profileSaveError\(/)
+    })
+  }
+})
+
 describe('Mon compte : jamais d’échec silencieux', () => {
   it('erreur Supabase (ex. colonne absente, PGRST204) → message', () => {
     expect(profileSaveError({ error: { code: 'PGRST204' }, data: null })).toBe(PROFILE_SAVE_ERROR)
@@ -77,5 +99,11 @@ describe('Mon compte : jamais d’échec silencieux', () => {
   })
   it('une ligne modifiée → pas de message', () => {
     expect(profileSaveError({ error: null, data: [{ id: 'x' }] })).toBeNull()
+  })
+  it('updateFailed : erreur, aucune ligne ou plusieurs lignes', () => {
+    expect(updateFailed({ error: { code: '42501' }, data: null })).toBe(true)
+    expect(updateFailed({ error: null, data: [] })).toBe(true)
+    expect(updateFailed({ error: null, data: [{ id: 'a' }, { id: 'b' }] })).toBe(true)
+    expect(updateFailed({ error: null, data: [{ id: 'a' }] })).toBe(false)
   })
 })
