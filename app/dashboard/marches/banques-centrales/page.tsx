@@ -13,6 +13,7 @@ import {
   type BankCode, type Meeting, type RateChange,
 } from '@/lib/market/central-banks'
 import { ECB_NOTICE } from '@/lib/market/ecb'
+import { decisionAt, decisionCountdown } from '@/lib/market/countdown'
 import { isIngestLate, requestClock } from '@/lib/market/freshness'
 import { minusYears } from '@/lib/market/stats'
 import { addDays, dateKey, formatDateKey, formatDuration, formatTime, timeZoneLabel, zonedTimeToUtc } from '@/lib/time'
@@ -38,12 +39,6 @@ interface BankView {
   changes: RateChange[]
   last: Meeting | null
   next: Meeting | null
-}
-
-/** Instant de la décision (heure fixe de la banque) ; BoJ : pas d'heure fixe → null. */
-function decisionAt(bank: BankCode, m: Meeting): number | null {
-  const b = BANKS[bank]
-  return b.decisionTime ? zonedTimeToUtc(m.decisionDate, b.decisionTime, b.zone).getTime() : null
 }
 
 export default async function BanquesCentralesPage() {
@@ -91,8 +86,9 @@ export default async function BanquesCentralesPage() {
     const b = BANKS[v.code]
     const lastChange = v.changes.at(-1)
     const outcome = v.last ? meetingOutcome(v.last, v.changes) : null
-    const at = v.next ? decisionAt(v.code, v.next) : null
-    const days = v.next ? Math.round((Date.parse(`${v.next.decisionDate}T00:00:00Z`) - Date.parse(`${dateKey(now, b.zone)}T00:00:00Z`)) / 86_400_000) : null
+    // J−x : calcul partagé avec la Vue d'ensemble (lib/market/countdown).
+    const cd = v.next ? decisionCountdown(v.code, v.next, now, tz) : null
+    const at = cd?.at ?? null
     return {
       code: v.code,
       bank: <><strong style={{ color: 'var(--color-text-1)' }}>{b.label}</strong> <span style={{ ...mono, fontSize: 11, color: 'var(--color-text-3)' }}>{b.currency}</span></>,
@@ -105,7 +101,7 @@ export default async function BanquesCentralesPage() {
         : v.code === 'ECB' ? <span style={{ color: 'var(--color-text-3)' }}>calendrier suivi à partir du {formatDateKey(ECB_MEETINGS[0].decisionDate)}</span> : '—',
       next: v.next ? (
         <>
-          {formatDateKey(v.next.decisionDate)} <span style={{ ...mono, color: 'var(--color-accent)' }}>J−{days}</span>
+          {formatDateKey(cd!.day)} <span style={{ ...mono, color: 'var(--color-accent)' }}>J−{cd!.days}</span>
           <span style={{ display: 'block', ...mono, fontSize: 11, color: 'var(--color-text-3)' }}>
             {at ? `décision à ${formatTime(at, tz)} chez toi` : 'heure de décision non fixée'}
             {v.next.projections ? ' · avec projections' : ''}{v.next.tentative ? ' · date à confirmer' : ''}
@@ -129,7 +125,7 @@ export default async function BanquesCentralesPage() {
           <h2 style={sectionTitle}>Prochaine décision</h2>
           <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
             <span style={{ fontSize: 22, fontWeight: 700, color: 'var(--color-text-1)' }}>
-              {BANKS[first.v.code].label} · {formatDateKey(first.v.next!.decisionDate, { long: true })}
+              {BANKS[first.v.code].label} · {formatDateKey(decisionCountdown(first.v.code, first.v.next!, now, tz).day, { long: true })}
             </span>
             <span style={{ ...mono, fontSize: 14, color: 'var(--color-accent)' }}>
               {first.at > now ? `dans ${formatDuration(first.at - now)}` : 'aujourd’hui'}

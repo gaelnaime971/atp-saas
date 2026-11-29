@@ -8,6 +8,7 @@ import type { CalendarEvent } from '@/lib/market/calendar/events'
 import type { MarketSpecialDay } from '@/lib/terminal/market-holidays'
 import { addDays, dateKey, formatDateKey, formatTime, zonedTimeToUtc } from '@/lib/time'
 import { fmtNumber } from '@/lib/format'
+import { daysBetween, daysUntil, displayDay } from '@/lib/market/countdown'
 
 const ET = 'America/New_York'
 const MIN = 60_000
@@ -56,10 +57,8 @@ export function relativeDay(date: string, today: string): string {
   return formatDateKey(date)
 }
 
-/** Jours entiers entre deux dates AAAA-MM-JJ. */
-export function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
-}
+/** Écart en jours : calcul partagé des comptes à rebours (lib/market/countdown). */
+export { daysBetween }
 
 /** Fenêtre ATP (±15 min) d'une annonce forte, en heure du membre. */
 export function atpWindowText(at: number, tz: string): string {
@@ -118,7 +117,7 @@ export function buildBriefing(input: BriefingInput): Briefing {
   // TAUX : prochaine décision de banque centrale.
   const d = input.nextDecision
   if (d) {
-    const n = daysBetween(today, d.at !== null ? dayOf(d.at, tz) : d.date)
+    const n = daysUntil(displayDay(d, tz), now, tz)
     const when = d.at !== null ? `${relativeDay(dayOf(d.at, tz), today)} à ${time(d.at, tz)}` : `${relativeDay(d.date, today)} (heure non fixée)`
     lines.push({ key: 'taux', label: 'Taux', text: `Prochaine décision : ${d.bank} ${when}${n > 1 ? `, dans ${n} jours` : ''}.` })
   }
@@ -146,7 +145,7 @@ export function buildBriefing(input: BriefingInput): Briefing {
 
   // ÉCHÉANCES : prochain roll.
   if (input.roll) {
-    const n = daysBetween(etToday, input.roll.date)
+    const n = daysUntil(input.roll.date, now, tz)
     lines.push({
       key: 'echeances', label: 'Échéances',
       text: n === 0

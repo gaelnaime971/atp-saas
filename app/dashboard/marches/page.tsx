@@ -19,7 +19,8 @@ import {
 import { SP500_MONTHLY_RETURNS, SP500_SOURCE } from '@/lib/market/seasonality/sp500-returns'
 import { CYCLE_LABEL } from '@/lib/market/seasonality/stats'
 import { MONTH_NAMES_CAP, pct, seasonalitySummary } from '@/lib/market/seasonality/summary'
-import { atpWindowText, buildBriefing, daysBetween, relativeDay, upcomingHigh, type BriefingKey } from '@/lib/market/overview/briefing'
+import { atpWindowText, buildBriefing, relativeDay, upcomingHigh, type BriefingKey } from '@/lib/market/overview/briefing'
+import { daysUntil, decisionCountdown } from '@/lib/market/countdown'
 import { requestClock } from '@/lib/market/freshness'
 import { minusDays, minusYears } from '@/lib/market/stats'
 import { SESSIONS, allSessionStates, monthlyOpex, quarterlyExpirations, type SessionStatus } from '@/lib/terminal/sessions'
@@ -90,8 +91,8 @@ export default async function OverviewPage() {
     const b = BANKS[code]
     const m = nextMeeting(code, dateKey(now, b.zone))
     if (!m) return []
-    const at = b.decisionTime ? zonedTimeToUtc(m.decisionDate, b.decisionTime, b.zone).getTime() : null
-    return [{ code, label: b.label, date: m.decisionDate, at, sortAt: at ?? zonedTimeToUtc(m.decisionDate, '12:00', b.zone).getTime(), tentative: !!m.tentative }]
+    const { at, day, days } = decisionCountdown(code, m, now, tz)
+    return [{ code, label: b.label, date: m.decisionDate, at, day, days, sortAt: at ?? zonedTimeToUtc(m.decisionDate, '12:00', b.zone).getTime(), tentative: !!m.tentative }]
   }).sort((a, b) => a.sortAt - b.sortAt)
 
   // ─── Saisonnalité du mois ───
@@ -204,7 +205,6 @@ export default async function OverviewPage() {
           <h2 style={sectionTitle}>Banques centrales · prochaines décisions</h2>
           <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             {banks.map(b => {
-              const day = b.at !== null ? dateKey(b.at, tz) : b.date
               return (
                 <li key={b.code} style={row} className="flex items-baseline justify-between gap-3">
                   <span>
@@ -212,8 +212,8 @@ export default async function OverviewPage() {
                     <span style={{ ...mono, fontSize: 12, color: 'var(--color-text-2)' }}>{rateOf[b.code] ?? '—'}</span>
                   </span>
                   <span style={{ textAlign: 'right' }}>
-                    <span style={{ fontSize: 13, color: 'var(--color-text-1)' }}>{formatDateKey(day)}</span>{' '}
-                    <span style={{ ...mono, fontSize: 12, color: 'var(--color-accent)' }}>J−{Math.max(0, daysBetween(memberToday, day))}</span>
+                    <span style={{ fontSize: 13, color: 'var(--color-text-1)' }}>{formatDateKey(b.day)}</span>{' '}
+                    <span style={{ ...mono, fontSize: 12, color: 'var(--color-accent)' }}>J−{b.days}</span>
                     <span style={{ display: 'block', ...mono, fontSize: 11, color: 'var(--color-text-3)' }}>
                       {b.at !== null ? `décision à ${formatTime(b.at, tz)}` : 'heure non fixée'}{b.tentative ? ' · à confirmer' : ''}
                     </span>
@@ -246,9 +246,9 @@ export default async function OverviewPage() {
             })}
           </ul>
           <dl className="grid gap-y-1.5" style={{ gridTemplateColumns: '1fr auto', margin: '0.75rem 0 0 0', fontSize: 12 }}>
-            {roll && <KeyVal label={`Prochain roll → ${roll.code}`} value={`${formatDateKey(roll.date)} · J−${daysBetween(etToday, roll.date)}`} />}
-            {expiry && <KeyVal label={`Échéance ${expiry.contract}`} value={`${formatDateKey(expiry.date)} · J−${daysBetween(etToday, expiry.date)}`} />}
-            {opex && <KeyVal label="OPEX mensuelle" value={`${formatDateKey(opex)} · J−${daysBetween(etToday, opex)}`} />}
+            {roll && <KeyVal label={`Prochain roll → ${roll.code}`} value={`${formatDateKey(roll.date)} · J−${daysUntil(roll.date, now, tz)}`} />}
+            {expiry && <KeyVal label={`Échéance ${expiry.contract}`} value={`${formatDateKey(expiry.date)} · J−${daysUntil(expiry.date, now, tz)}`} />}
+            {opex && <KeyVal label="OPEX mensuelle" value={`${formatDateKey(opex)} · J−${daysUntil(opex, now, tz)}`} />}
           </dl>
           <p style={{ ...mono, fontSize: 10, color: 'var(--color-text-3)', margin: '0.5rem 0 0 0' }}>État à {formatTime(now, tz)}, au chargement de la page.</p>
           <More href={`${BASE}/sessions`}>Sessions & horaires</More>

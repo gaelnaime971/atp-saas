@@ -7,6 +7,7 @@ import Badge, { type BadgeTone } from '@/components/ui/Badge'
 import PageHeader from '@/components/ui/PageHeader'
 import { useMemberTimeZone } from '@/components/time/MemberTimeZone'
 import { useMinuteNow } from '@/lib/hooks/useMinuteNow'
+import { daysBetween, daysUntil } from '@/lib/market/countdown'
 import {
   dateKey, formatDateKey, formatDayShort, formatDuration, formatTime, offsetLabel, parseDateKey,
   timeZoneLabel, zonedTimeToUtc,
@@ -119,7 +120,7 @@ export default function SessionsBoard({ serverTimeZone, settingsHref, specialDay
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <UsDay now={now} tz={tz} days={days} publications={publications} />
-            <Expirations now={now} />
+            <Expirations now={now} tz={tz} />
           </div>
 
           <SpecialDays now={now} tz={tz} days={days} />
@@ -418,17 +419,14 @@ function UsDay({ now, tz, days, publications }: { now: number; tz: string; days:
 
 // ─── Échéances ──────────────────────────────────────────────────
 
-function Expirations({ now }: { now: number }) {
+function Expirations({ now, tz }: { now: number; tz: string }) {
   const today = dateKey(now, 'America/New_York')
   const quarters = quarterlyExpirations(today, 4)
   const opex = monthlyOpex(today, 4)
-  const days = (key: string) => {
-    const { year, month, day } = parseDateKey(key)
-    const t = parseDateKey(today)
-    return Math.round((Date.UTC(year, month - 1, day) - Date.UTC(t.year, t.month - 1, t.day)) / 86_400_000)
-  }
+  // Comptes à rebours : calcul partagé (lib/market/countdown), dates CME sans heure.
+  const days = (key: string) => daysBetween(dateKey(now, tz), key)
   const inDays = (key: string) => {
-    const n = days(key)
+    const n = daysUntil(key, now, tz)
     return n === 0 ? 'aujourd’hui' : n === 1 ? 'demain' : `dans ${n} j`
   }
 
