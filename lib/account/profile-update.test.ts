@@ -1,7 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { MEMBER_PROFILE_COLUMNS, PROFILE_SAVE_ERROR, buildProfileUpdate, profileSaveError } from './profile-update'
+import {
+  EXPERIENCE_OPTIONS, INSTRUMENT_OPTIONS, MEMBER_PROFILE_COLUMNS, PROFILE_SAVE_ERROR, buildProfileUpdate, knownOption, profileSaveError,
+} from './profile-update'
 
 // « Mon compte » : le membre ne modifie que des colonnes non protégées,
 // et le déclencheur protect_profile_privileged_columns (dernière version
@@ -22,13 +24,25 @@ const PRIVILEGED = [
 // Autres écritures d'un membre sur sa ligne (fuseau, avatar, accueil, contrat).
 const OTHER_MEMBER_WRITES = ['timezone', 'avatar_url', 'onboarded', 'contract_signed_at', 'contract_signed_name']
 
-const form = { firstName: ' Jean ', lastName: ' Test ', billingCompany: '', billingAddress: ' 1 rue X ', billingSiren: '', billingVat: '' }
+const form = {
+  firstName: ' Jean ', lastName: ' Test ', billingCompany: '', billingAddress: ' 1 rue X ', billingSiren: '', billingVat: '',
+  experience: 'avance', mainInstrument: 'NQ',
+}
 
 describe('Mon compte : colonnes écrites par le membre', () => {
   it('la charge utile ne contient que les colonnes prévues', () => {
     const p = buildProfileUpdate(form)
     expect(Object.keys(p).sort()).toEqual([...MEMBER_PROFILE_COLUMNS].sort())
-    expect(p).toEqual({ full_name: 'Jean Test', billing_company: null, billing_address: '1 rue X', billing_siren: null, billing_vat: null })
+    expect(p).toEqual({
+      full_name: 'Jean Test', billing_company: null, billing_address: '1 rue X', billing_siren: null, billing_vat: null,
+      experience: 'avance', main_instrument: 'NQ',
+    })
+  })
+  it('expérience et instrument : codes connus seulement, sinon non renseigné (NULL)', () => {
+    expect(buildProfileUpdate({ ...form, experience: '', mainInstrument: '' })).toMatchObject({ experience: null, main_instrument: null })
+    expect(buildProfileUpdate({ ...form, experience: 'Expert (5+ ans)', mainInstrument: 'NQ (Nasdaq)' })).toMatchObject({ experience: null, main_instrument: null })
+    expect(knownOption(EXPERIENCE_OPTIONS, 'expert')).toBe('expert')
+    expect(knownOption(INSTRUMENT_OPTIONS, null)).toBe('')
   })
   it('aucune colonne écrite par un membre n’est protégée (sinon l’UPDATE serait refusé)', () => {
     expect(MEMBER_PROFILE_COLUMNS.filter(c => guarded.includes(c))).toEqual([])

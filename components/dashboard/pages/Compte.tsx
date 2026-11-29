@@ -7,21 +7,9 @@ import Button from '@/components/ui/Button'
 import AvatarUpload from '@/components/ui/AvatarUpload'
 import TimeZoneSettings from '@/components/time/TimeZoneSettings'
 import type { Profile } from '@/lib/types'
-import { buildProfileUpdate, profileSaveError, PROFILE_SAVE_ERROR } from '@/lib/account/profile-update'
-
-const experienceOptions = [
-  'Debutant (< 1 an)',
-  'Intermediaire (1-3 ans)',
-  'Avance (3-5 ans)',
-  'Expert (5+ ans)',
-]
-
-const instrumentOptions = [
-  'ES (S&P 500)',
-  'NQ (Nasdaq)',
-  'DAX',
-  'YM (Dow)',
-]
+import {
+  EXPERIENCE_OPTIONS, INSTRUMENT_OPTIONS, PROFILE_SAVE_ERROR, buildProfileUpdate, knownOption, profileSaveError,
+} from '@/lib/account/profile-update'
 
 export default function Compte() {
   const [profile, setProfile] = useState<Profile | null>(null)
@@ -29,8 +17,9 @@ export default function Compte() {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
-  const [experience, setExperience] = useState(experienceOptions[0])
-  const [instrument, setInstrument] = useState(instrumentOptions[0])
+  // Codes stockés (profiles.experience / main_instrument) ; '' = non renseigné.
+  const [experience, setExperience] = useState('')
+  const [instrument, setInstrument] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveSuccess, setSaveSuccess] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -79,6 +68,8 @@ export default function Compte() {
             billing_vat?: string | null
             whop_link?: string | null
             whop_email?: string | null
+            experience?: string | null
+            main_instrument?: string | null
           }
           setProfile(p)
           setAvatarUrl(p.avatar_url)
@@ -91,6 +82,8 @@ export default function Compte() {
           setBillingVat(p.billing_vat ?? '')
           setWhopLink(p.whop_link ?? '')
           setWhopEmail(p.whop_email ?? '')
+          setExperience(knownOption(EXPERIENCE_OPTIONS, p.experience))
+          setInstrument(knownOption(INSTRUMENT_OPTIONS, p.main_instrument))
         }
       } catch (err) {
         console.error('Compte fetch error:', err)
@@ -112,7 +105,7 @@ export default function Compte() {
       // .select('id') : on vérifie qu'une ligne a bien été modifiée.
       const { data, error } = await supabase
         .from('profiles')
-        .update(buildProfileUpdate({ firstName, lastName, billingCompany, billingAddress, billingSiren, billingVat }))
+        .update(buildProfileUpdate({ firstName, lastName, billingCompany, billingAddress, billingSiren, billingVat, experience, mainInstrument: instrument }))
         .eq('id', profile.id)
         .select('id')
 
@@ -218,8 +211,9 @@ export default function Compte() {
         <div style={formGroupStyle}>
           <label style={labelStyle}>Experience</label>
           <select value={experience} onChange={e => setExperience(e.target.value)} style={selectStyle}>
-            {experienceOptions.map(opt => (
-              <option key={opt} value={opt}>{opt}</option>
+            <option value="">Non renseigné</option>
+            {EXPERIENCE_OPTIONS.map(opt => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
           </select>
         </div>
@@ -227,8 +221,9 @@ export default function Compte() {
         <div style={formGroupStyle}>
           <label style={labelStyle}>Instrument principal</label>
           <select value={instrument} onChange={e => setInstrument(e.target.value)} style={selectStyle}>
-            {instrumentOptions.map(opt => (
-              <option key={opt} value={opt}>{opt}</option>
+            <option value="">Non renseigné</option>
+            {INSTRUMENT_OPTIONS.map(opt => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
           </select>
         </div>
