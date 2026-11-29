@@ -18,6 +18,7 @@ Check-list d'ouverture aux membres. Rappel : tant que `TERMINAL_ACCESS` n'est pa
    - [ ] Mon trading inchangé (Dashboard, Saisie de session, Stats), Analyse d'action toujours dans Mon trading › Outils.
    - [ ] Un compte **sans abonnement actif** est toujours renvoyé vers « abonnement inactif » (règle d'accès inchangée).
    - [ ] Vercel › Logs : pas d'erreur `[market read]`, `[market news]` ou `[market figure]` à l'ouverture des pages.
+   - [ ] Sans connexion : `/cgu` et `/mentions-legales` s'ouvrent ; liens depuis le pied de page de l'accueil, depuis `/paiement` (à côté des CGV) et en bas de chaque page Marchés.
 
 ## Première semaine : surveiller
 
@@ -30,6 +31,21 @@ Check-list d'ouverture aux membres. Rappel : tant que `TERMINAL_ACCESS` n'est pa
 - **Actus officielles** : rafraîchies à la consultation (au plus toutes les 90 s). Badge « flux indisponible » = un flux (Fed, BCE ou TreasuryDirect) n'a pas répondu ; les autres continuent.
 - **Erreurs** : Vercel › Logs, filtrer sur `market` ; Supabase › Logs si les lectures échouent (`[market read]`).
 - **Retours membres** : pages lentes (référence recette : 0,8 à 1,6 s par page, Récap jusqu'à 3,7 s à froid), heures dans le mauvais fuseau (le fuseau se règle dans Mon compte).
+
+## Retouches du 29/11 (avant l'ouverture)
+
+- **Pages légales publiques** : `/cgu` (conditions d'utilisation de l'espace membre, « Version du 30 novembre 2026 ») et `/mentions-legales`. Identité de l'éditeur : `lib/legal/editor.ts` (reprise des CGV de `/paiement`). Routes publiques : `lib/access/public-routes.ts`, un test classe chaque page de `app/` (publique ou protégée).
+- **Mention FRED** : sur chaque page Marchés qui affiche une donnée FRED (Vue d'ensemble, Sessions, Récap, Calendrier, Banques centrales, Actus, Sentiment, Macro), avec le lien « Conditions d'utilisation de l'API FRED® ». COT (CFTC) et Saisonnalité (Shiller) n'en affichent pas.
+- **Actus** : impacts moyen et fort par défaut ; « Tout afficher » montre tout ; le dernier choix est gardé (cookie `atp_actus_filtre`).
+- **Comptes à rebours J−x** : un seul calcul (`lib/market/countdown.ts`) : jours calendaires entre aujourd'hui et la date affichée, dans le fuseau du membre ; une décision sans heure (BoJ) garde sa date. La BoJ affiche désormais le même J−x sur la Vue d'ensemble et sur Banques centrales.
+- **Contrôle des droits FRED (29/11)** : aucune des 29 séries utilisées (15 du catalogue, 15 du calendrier dont ICSA en commun) n'a « Copyright » dans ses notes (`fred/series`). Étiquettes de droits (`fred/series/tags`) : 6 séries « copyrighted: citation required » (T10YIE, RRPONTSYD, GDPNOW, STLFSI4, NFCIRISK, NFCICREDIT, déjà citées par organisme producteur), les 23 autres « public domain: citation requested ».
+
+**À compléter** (non inventé, à fournir par l'éditeur) :
+- Mentions légales : capital social et ville du greffe (RCS) de la SASU ; pas de téléphone affiché (choix de l'éditeur), ni pour Vercel (aucun numéro publié sur vercel.com).
+- Aucune politique de confidentialité dans le code : la section « Données personnelles » de `/cgu` renvoie seulement vers l'e-mail de contact.
+- `/paiement` affiche encore l'ancienne adresse de Vercel (340 S Lemon Ave, Walnut) ; l'adresse publiée par Vercel est 440 N Barranca Avenue #4133, Covina, CA 91723.
+- Deux e-mails de contact coexistent : celui des CGV (repris dans `/cgu` et `/mentions-legales`) et `contact@…` dans `Contrat.tsx`.
+- `/unsubscribe` (lien de désabonnement des e-mails) n'est pas une route publique : sans connexion, le proxy renvoie vers `/login` (le désabonnement en un clic par `POST /api/unsubscribe` fonctionne).
 
 ## Revenir en arrière
 
