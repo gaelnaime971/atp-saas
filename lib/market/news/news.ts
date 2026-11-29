@@ -292,20 +292,51 @@ const SLUG_IMPACT = Object.fromEntries(Object.entries(IMPACT_SLUG).map(([k, v]) 
 
 export interface NewsParams { sources: SourceFilter[]; impacts: Impact[] }
 
+/** Impacts affichés par défaut : moyen et fort. `impacts: []` = tous. */
+export const NEWS_DEFAULT_IMPACTS: Impact[] = ['high', 'medium']
+/** Valeur d'URL pour « tous les impacts » (choix explicite du membre). */
+const ALL_IMPACTS = 'tous'
+/** Cookie du dernier filtre choisi (chaîne de requête de newsHref). */
+export const NEWS_FILTER_COOKIE = 'atp_actus_filtre'
+
+const list = (v: string | string[] | undefined) => (Array.isArray(v) ? v.join(',') : v ?? '').split(',').map(s => s.trim()).filter(Boolean)
+
 export function parseNewsParams(sp: Record<string, string | string[] | undefined>): NewsParams {
-  const list = (v: string | string[] | undefined) => (Array.isArray(v) ? v.join(',') : v ?? '').split(',').map(s => s.trim()).filter(Boolean)
+  const impacts = list(sp.impact)
   return {
     sources: [...new Set(list(sp.source).map(s => SLUG_SOURCE[s]).filter(Boolean))],
-    impacts: [...new Set(list(sp.impact).map(s => SLUG_IMPACT[s]).filter(Boolean))],
+    impacts: impacts.includes(ALL_IMPACTS) ? [] : [...new Set(impacts.map(s => SLUG_IMPACT[s]).filter(Boolean))],
   }
 }
 
-export function newsHref(base: string, p: NewsParams): string {
+/**
+ * Filtre affiché : celui de l'URL s'il y en a un (choix du membre), sinon
+ * son dernier choix (cookie), sinon impacts moyen et fort, toutes sources.
+ */
+export function resolveNewsParams(
+  sp: Record<string, string | string[] | undefined>,
+  saved: string | null | undefined,
+): { params: NewsParams; explicit: boolean } {
+  if (sp.source !== undefined || sp.impact !== undefined) return { params: parseNewsParams(sp), explicit: true }
+  if (saved) {
+    const q = new URLSearchParams(saved)
+    if (q.has('source') || q.has('impact')) {
+      return { params: parseNewsParams({ source: q.get('source') ?? undefined, impact: q.get('impact') ?? undefined }), explicit: false }
+    }
+  }
+  return { params: { sources: [], impacts: [...NEWS_DEFAULT_IMPACTS] }, explicit: false }
+}
+
+/** Chaîne de requête d'un filtre ; « tous les impacts » est explicite (impact=tous). */
+export function newsQuery(p: NewsParams): string {
   const q = new URLSearchParams()
   if (p.sources.length) q.set('source', p.sources.map(s => SOURCE_SLUG[s]).join(','))
-  if (p.impacts.length) q.set('impact', p.impacts.map(i => IMPACT_SLUG[i]).join(','))
-  const s = q.toString().replace(/%2C/g, ',')
-  return s ? `${base}?${s}` : base
+  q.set('impact', p.impacts.length ? p.impacts.map(i => IMPACT_SLUG[i]).join(',') : ALL_IMPACTS)
+  return q.toString().replace(/%2C/g, ',')
+}
+
+export function newsHref(base: string, p: NewsParams): string {
+  return `${base}?${newsQuery(p)}`
 }
 
 export function matchesNews(p: NewsParams, source: SourceFilter, impact: Impact): boolean {

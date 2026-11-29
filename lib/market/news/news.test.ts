@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { zonedTimeToUtc } from '@/lib/time'
 import type { CalendarEvent } from '@/lib/market/calendar/events'
 import {
-  canonicalUrl, dedupeNews, ecbClassify, ecbItems, fedItems, flashLine, isFresh, matchesNews, newsHref, parseNewsParams,
+  canonicalUrl, dedupeNews, ecbClassify, ecbItems, fedItems, flashLine, isFresh, matchesNews, newsHref, newsQuery, parseNewsParams, resolveNewsParams,
   parseRss, rssText, termFr, treasuryItems, type NewsItem,
 } from './news'
 
@@ -160,7 +160,19 @@ describe('filtres et nouveautés', () => {
     const p = parseNewsParams({ source: 'fed,bce,inconnue', impact: ['fort', 'x'] })
     expect(p).toEqual({ sources: ['fed', 'ecb'], impacts: ['high'] })
     expect(newsHref('/dashboard/marches/actus', p)).toBe('/dashboard/marches/actus?source=fed,bce&impact=fort')
-    expect(newsHref('/dashboard/marches/actus', { sources: [], impacts: [] })).toBe('/dashboard/marches/actus')
+    expect(newsHref('/dashboard/marches/actus', { sources: [], impacts: [] })).toBe('/dashboard/marches/actus?impact=tous')
+    expect(parseNewsParams({ impact: 'tous' })).toEqual({ sources: [], impacts: [] })
+  })
+  it('par défaut : impacts moyen et fort ; sinon le dernier choix du membre', () => {
+    expect(resolveNewsParams({}, null)).toEqual({ params: { sources: [], impacts: ['high', 'medium'] }, explicit: false })
+    expect(resolveNewsParams({}, 'garbage')).toEqual({ params: { sources: [], impacts: ['high', 'medium'] }, explicit: false })
+    // « Tout afficher » choisi, puis retour sur la page sans paramètre.
+    const all = { sources: [], impacts: [] }
+    expect(resolveNewsParams({}, newsQuery(all))).toEqual({ params: all, explicit: false })
+    const fedHigh = { sources: ['fed' as const], impacts: ['high' as const] }
+    expect(resolveNewsParams({}, newsQuery(fedHigh))).toEqual({ params: fedHigh, explicit: false })
+    // Un filtre dans l'URL l'emporte sur le cookie.
+    expect(resolveNewsParams({ impact: 'faible' }, newsQuery(fedHigh))).toEqual({ params: { sources: [], impacts: ['low'] }, explicit: true })
   })
   it('filtres vides = tout ; sinon source ET impact', () => {
     expect(matchesNews({ sources: [], impacts: [] }, 'agencies', 'low')).toBe(true)

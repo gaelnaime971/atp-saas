@@ -1,10 +1,12 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { cookies } from 'next/headers'
 import type { CSSProperties } from 'react'
 import Card from '@/components/ui/Card'
 import Badge from '@/components/ui/Badge'
 import PageHeader from '@/components/ui/PageHeader'
 import { SourceMentions } from '@/components/terminal/data/DataNotices'
+import RememberNewsFilter from '@/components/terminal/news/RememberNewsFilter'
 import { requireMarketsViewer } from '@/lib/terminal/viewer-server'
 import { getMemberTimeZone } from '@/lib/time-server'
 import { readFigure, readNews } from '@/lib/market/read'
@@ -13,7 +15,7 @@ import { IMPACT_LABEL, type Impact } from '@/lib/market/calendar/releases'
 import { toggle } from '@/lib/market/calendar/view'
 import { requestClock } from '@/lib/market/freshness'
 import {
-  NEWS_KIND_LABEL, NEWS_SOURCE_LABEL, flashLine, isFresh, matchesNews, newsHref, parseNewsParams,
+  NEWS_FILTER_COOKIE, NEWS_KIND_LABEL, NEWS_SOURCE_LABEL, flashLine, isFresh, matchesNews, newsHref, newsQuery, resolveNewsParams,
   type FlashLine, type SourceFilter,
 } from '@/lib/market/news/news'
 import { addDays, dateKey, formatDateKey, formatTime, timeZoneLabel } from '@/lib/time'
@@ -42,8 +44,10 @@ const link: CSSProperties = { color: 'var(--color-accent)', fontSize: 12, fontWe
 
 export default async function ActusPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireMarketsViewer()
-  const [{ timeZone: tz }, sp] = await Promise.all([getMemberTimeZone(), searchParams])
-  const p = parseNewsParams(sp)
+  const [{ timeZone: tz }, sp, jar] = await Promise.all([getMemberTimeZone(), searchParams, cookies()])
+  // Par défaut : impacts moyen et fort ; sinon le dernier choix du membre (cookie).
+  const saved = jar.get(NEWS_FILTER_COOKIE)?.value
+  const { params: p, explicit } = resolveNewsParams(sp, saved ? safeDecode(saved) : null)
   const { now, today } = requestClock()
   const memberToday = dateKey(now, tz)
   const etToday = dateKey(now, 'America/New_York')
@@ -71,6 +75,7 @@ export default async function ActusPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="flex flex-col gap-5" style={{ maxWidth: '84rem' }}>
+      {explicit && <RememberNewsFilter query={newsQuery(p)} />}
       <PageHeader
         breadcrumb={<>Marchés · Flux</>}
         title="Actus officielles"
@@ -96,7 +101,7 @@ export default async function ActusPage({ searchParams }: { searchParams: Promis
               <Link key={i} href={newsHref(BASE, { ...p, impacts: toggle(p.impacts, i) })} aria-pressed={p.impacts.includes(i)} className="inline-flex items-center min-h-11 md:min-h-0" style={chip(p.impacts.includes(i))}>{IMPACT_LABEL[i]}</Link>
             ))}
             {(p.sources.length > 0 || p.impacts.length > 0) && (
-              <Link href={BASE} className="inline-flex items-center min-h-11 md:min-h-0" style={{ fontSize: 12, color: 'var(--color-text-2)', padding: '0 0.5rem' }}>Tout afficher</Link>
+              <Link href={newsHref(BASE, { sources: [], impacts: [] })} className="inline-flex items-center min-h-11 md:min-h-0" style={{ fontSize: 12, color: 'var(--color-text-2)', padding: '0 0.5rem' }}>Tout afficher</Link>
             )}
           </div>
         </div>
@@ -190,4 +195,8 @@ function dayLabel(day: string, today: string, long = false): string {
   if (day === today) return 'Aujourd’hui'
   if (day === addDays(today, -1)) return 'Hier'
   return long ? formatDateKey(day, { long: true }) : formatDateKey(day)
+}
+
+function safeDecode(v: string): string | null {
+  try { return decodeURIComponent(v) } catch { return null }
 }
