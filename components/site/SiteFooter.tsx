@@ -18,7 +18,8 @@ export default function SiteFooter({ usesFred, usesCftc }: { usesFred: boolean; 
             <a href="#plateforme">Dashboard</a>
             <a href="#marches">Espace Marchés</a>
             <a href="#mental">Mental</a>
-            <Link href="/koh-samui">Séminaire Koh Samui</Link>
+            {/* Page HTML statique (rewrite) : lien classique, sans préchargement de Next. */}
+            <a href="/koh-samui">Séminaire Koh Samui</a>
           </nav>
           <nav aria-label="Compte">
             <span className="site-footer-k">COMPTE</span>

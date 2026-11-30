@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { ArrowIcon, Eyebrow, Mark } from './ui'
 import ReelCard from './ReelCard'
 
@@ -26,7 +25,8 @@ export default function SeminaireSection() {
             <li className="site-pill" style={{ padding: '9px 14px' }}>{ic(<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" />)}Sur candidature</li>
           </ul>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '14px 20px', marginTop: 6 }}>
-            <Link className="site-btn site-btn-ink" href="/koh-samui">Découvrir le séminaire<ArrowIcon color="var(--site-bg)" /></Link>
+            {/* Page HTML statique (rewrite) : lien classique, sans préchargement de Next (404 sinon). */}
+            <a className="site-btn site-btn-ink" href="/koh-samui">Découvrir le séminaire<ArrowIcon color="var(--site-bg)" /></a>
             <span style={{ fontSize: 14, color: 'var(--site-text-2)' }}>Ouvert à tous, après un appel avec Gaël.</span>
           </div>
         </div>
