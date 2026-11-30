@@ -104,7 +104,7 @@ export default function LoginPage() {
       {/* ─── Droite : connexion ─── */}
       <main className={s.right}>
         <div className={`${s.backRow} ${s.pad}`}>
-          <Link href="/" className={s.back}>
+          <Link href="/" prefetch={false} className={s.back}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
             Retour au site
           </Link>
@@ -191,8 +191,8 @@ export default function LoginPage() {
         <div className={`${s.foot} ${s.pad}`}>
           <span>Pas encore membre&nbsp;? <a href={JOIN_URL} className={s.join}>Rejoindre ÉLITE PRO →</a></span>
           <span className={s.legal}>
-            <Link href="/cgu">CGU</Link>
-            <Link href="/mentions-legales">Mentions légales</Link>
+            <Link href="/cgu" prefetch={false}>CGU</Link>
+            <Link href="/mentions-legales" prefetch={false}>Mentions légales</Link>
           </span>
         </div>
       </main>
