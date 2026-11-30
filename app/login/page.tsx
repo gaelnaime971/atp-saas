@@ -1,9 +1,51 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
+import { WHOP_URL } from '@/components/site/ui'
+import LoginChart from '@/components/login/LoginChart'
+import { MarketClocks, UsMarketBadge } from '@/components/login/MarketStatus'
+import s from './login.module.css'
+
+/** Lien d'abonnement : la variable d'environnement si elle est définie, sinon le lien Whop de la page d'accueil. */
+const JOIN_URL = process.env.NEXT_PUBLIC_WHOP_CHECKOUT_URL || WHOP_URL
+
+const PLAN = [
+  { key: 'Setup', value: 'Retest de zone', delay: s.p1 },
+  { key: 'Risque', value: '0,3 % par trade', delay: s.p2 },
+  { key: 'Objectif', value: '2R', delay: s.p3 },
+  { key: 'Annonces', value: 'à plat ±15 min', delay: s.p4 },
+]
+
+/** Carte « Plan du jour » : contenu statique de la maquette. */
+function PlanCard() {
+  return (
+    <div className={s.plan}>
+      <div className={s.planHead}>
+        <span className={s.planTitle}>PLAN DU JOUR</span>
+        <span className={s.planOk}>Validé</span>
+      </div>
+      <ul className={s.planList}>
+        {PLAN.map(p => (
+          <li key={p.key} className={s.planRow}>
+            <span aria-hidden="true" className={`${s.check} ${p.delay}`}>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--color-accent)' }}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+            </span>
+            <span className={s.planKey}>{p.key}</span>
+            <span className={s.planVal}>{p.value}</span>
+          </li>
+        ))}
+      </ul>
+      <div className={s.routine}>
+        <div className={s.routineRow}><span>Routine pré-marché</span><span>5/5</span></div>
+        <div className={s.bar}><div className={s.barFill} /></div>
+      </div>
+    </div>
+  )
+}
 
 export default function LoginPage() {
   const [email, setEmail] = useState('')
@@ -13,8 +55,12 @@ export default function LoginPage() {
   const [showEmailForm, setShowEmailForm] = useState(false)
   const router = useRouter()
   const supabase = createClient()
+  const emailInputRef = useRef<HTMLInputElement>(null)
 
-  const checkoutUrl = process.env.NEXT_PUBLIC_WHOP_CHECKOUT_URL ?? '#'
+  // À l'ouverture du formulaire email, le curseur va dans le champ Email.
+  useEffect(() => {
+    if (showEmailForm) emailInputRef.current?.focus()
+  }, [showEmailForm])
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -34,380 +80,122 @@ export default function LoginPage() {
   }
 
   return (
-    <main
-      style={{
-        position: 'relative',
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '32px 20px',
-        background: 'var(--color-surface-0)',
-        overflow: 'hidden',
-      }}
-    >
-      {/* Halo accent discret — pur décor, pointer-events none */}
-      <div
-        aria-hidden
-        style={{
-          position: 'absolute',
-          inset: 0,
-          pointerEvents: 'none',
-          background:
-            'radial-gradient(ellipse 60% 50% at 50% 30%, rgba(var(--color-accent-rgb), 0.08) 0%, transparent 70%)',
-        }}
-      />
+    <div className={s.root}>
+      {/* ─── Gauche : scène de trading (données fictives) ─── */}
+      <section className={s.left} aria-label="Animation de marché">
+        <div aria-hidden="true" className={s.halo} />
 
-      <div
-        style={{
-          position: 'relative',
-          width: '100%',
-          maxWidth: 400,
-        }}
-      >
-        {/* Logo + titre */}
-        <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <Image
-            src="/logo-atp-white.png"
-            alt="Alpha Trading Pro"
-            width={256}
-            height={56}
-            priority
-            style={{
-              display: 'inline-block',
-              height: 56,
-              width: 'auto',
-              marginBottom: 20,
-            }}
-          />
-          <h1
-            style={{
-              fontSize: 24,
-              fontWeight: 600,
-              letterSpacing: '-0.02em',
-              color: 'var(--color-text-1)',
-              margin: 0,
-              marginBottom: 8,
-            }}
-          >
-            Espace Trader
-          </h1>
-          <p
-            style={{
-              fontSize: 14,
-              lineHeight: 1.5,
-              color: 'var(--color-text-2)',
-              margin: 0,
-            }}
-          >
-            Connecte-toi à ton espace personnel
-          </p>
+        <div className={`${s.topRow} ${s.pad}`}>
+          <Image src="/logo-atp-white.png" alt="Alpha Trading Pro" width={489} height={107} priority className={s.logo} />
+          <UsMarketBadge />
         </div>
 
-        {/* Card */}
-        <div
-          style={{
-            borderRadius: 'var(--radius-xl)',
-            background: 'var(--color-surface-1)',
-            border: '1px solid var(--color-border-subtle)',
-            padding: 24,
-            boxShadow:
-              '0 1px 2px rgba(0,0,0,0.3), 0 12px 32px rgba(0,0,0,0.24)',
-          }}
-        >
-          {/* CTA PRIMAIRE — Whop OAuth */}
-          <a
-            href="/api/auth/whop/start"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 10,
-              width: '100%',
-              padding: '14px 20px',
-              borderRadius: 'var(--radius-lg)',
-              background: 'var(--color-accent)',
-              color: 'var(--color-surface-0)',
-              fontSize: 15,
-              fontWeight: 600,
-              letterSpacing: '-0.01em',
-              textDecoration: 'none',
-              transition:
-                'background var(--motion-base) var(--motion-ease-out), transform var(--motion-fast) var(--motion-ease-out), box-shadow var(--motion-base) var(--motion-ease-out)',
-              boxShadow: '0 6px 20px rgba(var(--color-accent-rgb), 0.22)',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'var(--color-accent-strong)'
-              e.currentTarget.style.boxShadow =
-                '0 8px 24px rgba(var(--color-accent-rgb), 0.32)'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'var(--color-accent)'
-              e.currentTarget.style.boxShadow =
-                '0 6px 20px rgba(var(--color-accent-rgb), 0.22)'
-            }}
-            onMouseDown={(e) => {
-              e.currentTarget.style.transform = 'translateY(1px)'
-            }}
-            onMouseUp={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)'
-            }}
-          >
-            Accéder à mon espace
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M5 12h14" />
-              <path d="m12 5 7 7-7 7" />
-            </svg>
-          </a>
+        <div className={`${s.head} ${s.pad}`}>
+          <p className={`${s.eyebrow} ${s.rise}`}>TERMINAL ATP · ESPACE MEMBRE</p>
+          <p className={`${s.hero} ${s.rise} ${s.d1}`}>Le marché attendra.<br /><span className={s.gold}>Ton plan d&apos;abord.</span></p>
+          <p className={`${s.sub} ${s.rise} ${s.d2}`}>Routine, journal, espace Marchés&nbsp;: prépare ta session avant d&apos;entrer en position.</p>
+        </div>
 
-          {/* Toggle / Formulaire email — porte de service */}
-          {!showEmailForm ? (
-            <button
-              type="button"
-              onClick={() => setShowEmailForm(true)}
-              style={{
-                display: 'block',
-                width: '100%',
-                marginTop: 16,
-                padding: '8px 0',
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--color-text-3)',
-                fontSize: 13,
-                cursor: 'pointer',
-                textAlign: 'center',
-                transition: 'color var(--motion-fast) var(--motion-ease-out)',
-              }}
-              onMouseEnter={(e) =>
-                (e.currentTarget.style.color = 'var(--color-text-2)')
-              }
-              onMouseLeave={(e) =>
-                (e.currentTarget.style.color = 'var(--color-text-3)')
-              }
-            >
-              Continuer avec mon email
-            </button>
-          ) : (
-            <>
-              {/* Divider */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                  margin: '20px 0 16px',
-                }}
+        <LoginChart overlay={<PlanCard />} />
+
+        <MarketClocks />
+      </section>
+
+      {/* ─── Droite : connexion ─── */}
+      <main className={s.right}>
+        <div className={`${s.backRow} ${s.pad}`}>
+          <Link href="/" className={s.back}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+            Retour au site
+          </Link>
+        </div>
+
+        <div className={`${s.center} ${s.pad}`}>
+          <div className={s.panel}>
+            <div className={`${s.intro} ${s.rise} ${s.d2}`}>
+              <p className={s.eyebrow}>CONNEXION</p>
+              <h1 className={s.title}>Bon retour, trader.</h1>
+              <p className={s.lead}>Connecte-toi avec ton compte Whop pour retrouver ton dashboard, ton journal et l&apos;espace Marchés.</p>
+            </div>
+
+            {/* CTA PRIMAIRE — Whop OAuth (même route qu'avant) */}
+            <div className={`${s.stack} ${s.rise} ${s.d3}`}>
+              <a href="/api/auth/whop/start" className={`${s.cta} ${s.btn}`}>
+                Accéder à mon espace
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+              </a>
+              <p className={s.note}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></svg>
+                Connexion via ton compte Whop
+              </p>
+            </div>
+
+            {/* Formulaire email — porte de service */}
+            <div className={`${s.stackLoose} ${s.rise} ${s.d4}`}>
+              <div className={s.divider}>ou</div>
+              <button
+                type="button"
+                className={`${s.toggle} ${s.btn} ${s.ghost}`}
+                aria-expanded={showEmailForm}
+                aria-controls="login-email-form"
+                onClick={() => setShowEmailForm(v => !v)}
               >
-                <div
-                  style={{
-                    flex: 1,
-                    height: 1,
-                    background: 'var(--color-border-subtle)',
-                  }}
-                />
-                <span
-                  style={{
-                    fontSize: 11,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.08em',
-                    color: 'var(--color-text-3)',
-                  }}
-                >
-                  ou
+                <span className={s.toggleLabel}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ color: 'var(--color-accent)' }}><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="M3.5 6.5l8.5 6.5 8.5-6.5" /></svg>
+                  Continuer avec mon email
                 </span>
-                <div
-                  style={{
-                    flex: 1,
-                    height: 1,
-                    background: 'var(--color-border-subtle)',
-                  }}
-                />
-              </div>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`${s.chevron} ${showEmailForm ? s.chevronOpen : ''}`} style={{ color: 'var(--login-text-2)' }}><path d="M6 9l6 6 6-6" /></svg>
+              </button>
 
-              <form
-                onSubmit={handleLogin}
-                style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-              >
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: 12,
-                      fontWeight: 500,
-                      color: 'var(--color-text-2)',
-                      marginBottom: 6,
-                    }}
-                  >
-                    Email
-                  </label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    placeholder="vous@exemple.com"
-                    autoComplete="email"
-                    style={{
-                      width: '100%',
-                      padding: '10px 12px',
-                      borderRadius: 'var(--radius-lg)',
-                      background: 'var(--color-surface-2)',
-                      border: '1px solid var(--color-border-subtle)',
-                      color: 'var(--color-text-1)',
-                      fontSize: 14,
-                      outline: 'none',
-                      transition:
-                        'border-color var(--motion-fast) var(--motion-ease-out)',
-                      fontFamily: 'inherit',
-                    }}
-                    onFocus={(e) =>
-                      (e.currentTarget.style.borderColor =
-                        'var(--color-accent)')
-                    }
-                    onBlur={(e) =>
-                      (e.currentTarget.style.borderColor =
-                        'var(--color-border-subtle)')
-                    }
-                  />
-                </div>
+              {showEmailForm && (
+                <form id="login-email-form" onSubmit={handleLogin} className={s.form}>
+                  <div className={s.field}>
+                    <label htmlFor="login-email" className={s.label}>Email</label>
+                    <input
+                      ref={emailInputRef}
+                      id="login-email"
+                      className={s.input}
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                      placeholder="toi@exemple.com"
+                      autoComplete="email"
+                    />
+                  </div>
+                  <div className={s.field}>
+                    <label htmlFor="login-password" className={s.label}>Mot de passe</label>
+                    <input
+                      id="login-password"
+                      className={s.input}
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      placeholder="••••••••"
+                      autoComplete="current-password"
+                    />
+                  </div>
 
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: 12,
-                      fontWeight: 500,
-                      color: 'var(--color-text-2)',
-                      marginBottom: 6,
-                    }}
-                  >
-                    Mot de passe
-                  </label>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    placeholder="••••••••"
-                    autoComplete="current-password"
-                    style={{
-                      width: '100%',
-                      padding: '10px 12px',
-                      borderRadius: 'var(--radius-lg)',
-                      background: 'var(--color-surface-2)',
-                      border: '1px solid var(--color-border-subtle)',
-                      color: 'var(--color-text-1)',
-                      fontSize: 14,
-                      outline: 'none',
-                      transition:
-                        'border-color var(--motion-fast) var(--motion-ease-out)',
-                      fontFamily: 'inherit',
-                    }}
-                    onFocus={(e) =>
-                      (e.currentTarget.style.borderColor =
-                        'var(--color-accent)')
-                    }
-                    onBlur={(e) =>
-                      (e.currentTarget.style.borderColor =
-                        'var(--color-border-subtle)')
-                    }
-                  />
-                </div>
+                  {error && <p role="alert" className={s.error}>{error}</p>}
 
-                {error && (
-                  <p
-                    style={{
-                      fontSize: 12,
-                      color: 'var(--color-loss)',
-                      background: 'rgba(var(--color-loss-rgb), 0.08)',
-                      border: '1px solid rgba(var(--color-loss-rgb), 0.2)',
-                      borderRadius: 'var(--radius-md)',
-                      padding: '8px 10px',
-                      margin: 0,
-                    }}
-                  >
-                    {error}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  style={{
-                    width: '100%',
-                    padding: '10px 16px',
-                    borderRadius: 'var(--radius-lg)',
-                    background: 'var(--color-surface-2)',
-                    border: '1px solid var(--color-border-subtle)',
-                    color: 'var(--color-text-1)',
-                    fontSize: 14,
-                    fontWeight: 500,
-                    cursor: loading ? 'not-allowed' : 'pointer',
-                    opacity: loading ? 0.5 : 1,
-                    transition:
-                      'background var(--motion-fast) var(--motion-ease-out), border-color var(--motion-fast) var(--motion-ease-out)',
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!loading) {
-                      e.currentTarget.style.background =
-                        'var(--color-surface-3)'
-                      e.currentTarget.style.borderColor =
-                        'var(--color-border-strong)'
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background =
-                      'var(--color-surface-2)'
-                    e.currentTarget.style.borderColor =
-                      'var(--color-border-subtle)'
-                  }}
-                >
-                  {loading ? 'Connexion…' : 'Se connecter'}
-                </button>
-              </form>
-            </>
-          )}
+                  <button type="submit" disabled={loading} className={`${s.submit} ${s.btn} ${s.ghost}`}>
+                    {loading ? 'Connexion…' : 'Se connecter'}
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* Point de conversion — pas encore membre */}
-        <p
-          style={{
-            textAlign: 'center',
-            marginTop: 24,
-            fontSize: 13,
-            color: 'var(--color-text-3)',
-          }}
-        >
-          Pas encore membre ?{' '}
-          <a
-            href={checkoutUrl}
-            style={{
-              color: 'var(--color-accent)',
-              textDecoration: 'none',
-              fontWeight: 500,
-              transition: 'color var(--motion-fast) var(--motion-ease-out)',
-            }}
-            onMouseEnter={(e) =>
-              (e.currentTarget.style.color = 'var(--color-accent-strong)')
-            }
-            onMouseLeave={(e) =>
-              (e.currentTarget.style.color = 'var(--color-accent)')
-            }
-          >
-            Rejoindre ÉLITE PRO →
-          </a>
-        </p>
-      </div>
-    </main>
+        <div className={`${s.foot} ${s.pad}`}>
+          <span>Pas encore membre&nbsp;? <a href={JOIN_URL} className={s.join}>Rejoindre ÉLITE PRO →</a></span>
+          <span className={s.legal}>
+            <Link href="/cgu">CGU</Link>
+            <Link href="/mentions-legales">Mentions légales</Link>
+          </span>
+        </div>
+      </main>
+    </div>
   )
 }
