@@ -43,6 +43,7 @@ import PreMarket from '@/components/dashboard/pages/PreMarket'
 import SessionLive from '@/components/dashboard/pages/SessionLive'
 import TopbarStats from '@/components/dashboard/TopbarStats'
 import TraderChatWidget from '@/components/chat/TraderChatWidget'
+import CheckinProvider from '@/components/dashboard/checkin/CheckinProvider'
 
 const pageTitles: Record<DashboardPage, string> = {
   dashboard: 'Dashboard',
@@ -195,6 +196,9 @@ export default function TraderDashboard() {
   )
 
   return (
+    // Check-in du jour : fenêtre à la première visite de la journée,
+    // état partagé avec la pastille du Dashboard et la page Routine.
+    <CheckinProvider onOpenBacktest={() => setActivePage('backtest')}>
     <AppShell<AnyNavId>
       sidebar={{
         groups: navGroups,
@@ -284,5 +288,6 @@ export default function TraderDashboard() {
     >
       {renderPage()}
     </AppShell>
+    </CheckinProvider>
   )
 }

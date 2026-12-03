@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { localDayISO } from '@/lib/routine/day'
 
 /**
  * Hook de persistance de la routine pré-marché du jour en base.
@@ -36,13 +37,8 @@ export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
 const DEBOUNCE_MS = 800
 const SAVED_FADE_MS = 2000
 
-function todayISO(): string {
-  const d = new Date()
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
+// Date locale du navigateur (logique partagée avec le check-in du jour).
+const todayISO = localDayISO
 
 function emptyData(allChecks: readonly string[]): PreMarketRoutineData {
   return {
@@ -106,12 +102,15 @@ export function useRoutineForToday(allChecks: readonly string[]): {
   reset: () => Promise<void>
   saveStatus: SaveStatus
   loading: boolean
+  /** Aucune routine en base pour ce jour et aucune modification du trader. */
+  pristine: boolean
 } {
   const [data, setData] = useState<PreMarketRoutineData>(() =>
     emptyData(allChecks),
   )
   const [loading, setLoading] = useState(true)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
+  const [pristine, setPristine] = useState(true)
   const upsertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const userIdRef = useRef<string | null>(null)
@@ -151,6 +150,7 @@ export function useRoutineForToday(allChecks: readonly string[]): {
       }
 
       if (row) {
+        setPristine(false)
         setData(rowToData(row as Row, allChecks))
         setLoading(false)
         return
@@ -196,6 +196,7 @@ export function useRoutineForToday(allChecks: readonly string[]): {
           return
         }
 
+        setPristine(false)
         setData(merged)
         const { error: upsertErr } = await supabase
           .from('pre_market_routines')
@@ -262,6 +263,7 @@ export function useRoutineForToday(allChecks: readonly string[]): {
   // ─── API publique ────────────────────────────────────────────────
   const update = useCallback(
     (partial: Partial<PreMarketRoutineData>) => {
+      setPristine(false)
       setData((prev) => {
         const merged: PreMarketRoutineData = {
           ...prev,
@@ -280,6 +282,7 @@ export function useRoutineForToday(allChecks: readonly string[]): {
 
   const reset = useCallback(async () => {
     const empty = emptyData(allChecks)
+    setPristine(false)
     setData(empty)
     const userId = userIdRef.current
     if (!userId) return
@@ -316,5 +319,5 @@ export function useRoutineForToday(allChecks: readonly string[]): {
     }
   }, [])
 
-  return { data, update, reset, saveStatus, loading }
+  return { data, update, reset, saveStatus, loading, pristine }
 }

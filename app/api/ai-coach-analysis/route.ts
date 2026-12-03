@@ -2,6 +2,7 @@ import { NextResponse, after } from 'next/server'
 import { GROQ_TEXT_MODEL } from '@/lib/ai/groq-models'
 import { createClient } from '@/lib/supabase/server'
 import { computeStats, compactContext, type SessionRow, type BacktestRow, type MetricsOptions } from '@/lib/trader-metrics'
+import { buildCheckinStats, type CheckinAiRow } from '@/lib/checkin/ai-context'
 import { requireMember, checkAndCount, recordUsage, buildQuotaResponse, buildProviderErrorResponse } from '@/lib/ai/quota'
 
 interface RequestBody {
@@ -164,7 +165,7 @@ export async function POST(request: Request) {
     routinesFromDate.setDate(routinesFromDate.getDate() - 30)
     const routinesFrom = routinesFromDate.toISOString().slice(0, 10)
 
-    const [sessionsRes, backtestsRes, routinesRes] = await Promise.all([
+    const [sessionsRes, backtestsRes, routinesRes, checkinsRes] = await Promise.all([
       supabase.from('trading_sessions')
         .select('session_date,pnl,result,trades_count,instrument,setup,notes')
         .eq('trader_id', user.id)
@@ -181,11 +182,18 @@ export async function POST(request: Request) {
         .eq('user_id', user.id)
         .gte('routine_date', routinesFrom)
         .order('routine_date', { ascending: false }),
+      // Check-ins du jour : même fenêtre de 30 jours que les routines.
+      supabase.from('daily_checkins')
+        .select('checkin_date,status,sleep,energy,mood,news,pressure,score,verdict')
+        .eq('user_id', user.id)
+        .gte('checkin_date', routinesFrom)
+        .order('checkin_date', { ascending: false }),
     ])
 
     const sessions = (sessionsRes.data || []) as SessionRow[]
     const backtests = (backtestsRes.data || []) as BacktestRow[]
     const routines = (routinesRes.data || []) as RoutineRow[]
+    const checkins = (checkinsRes.data || []) as CheckinAiRow[]
 
     if (sessions.length === 0 && backtests.length === 0) {
       return NextResponse.json({ error: 'Pas assez de données sur cette période. Enregistre au moins 1 session ou 1 backtest dans la plage choisie.' }, { status: 400 })
@@ -194,6 +202,7 @@ export async function POST(request: Request) {
     const stats = computeStats(sessions, backtests, opts)
     const context = compactContext(stats)
     const routine_stats = buildRoutineStats(routines, sessions)
+    const checkin_stats = buildCheckinStats(checkins, sessions, { from: opts.from, to: opts.to })
 
     const prompt = `Tu es un coach trading senior expert (10+ ans d'expérience prop firm). Tu analyses les données réelles de ton élève sur la période "${stats.period_label}" pour lui donner un diagnostic complet, nuancé et ACTIONNABLE. Ton ton est exigeant mais bienveillant, direct, sans banalités.
 
@@ -202,6 +211,9 @@ ${JSON.stringify(context, null, 2)}
 
 ROUTINES PRÉ-MARCHÉ (30 derniers jours — état déclaré AVANT chaque session, c'est la source la plus directe pour l'analyse mentale) :
 ${JSON.stringify(routine_stats, null, 2)}
+
+CHECK-INS DU JOUR (30 derniers jours — 5 questions posées à l'ouverture du dashboard, avant de trader ; statut "passe" = le trader a passé le check-in ; verdict feu_vert = risque habituel, prudence = risque divisé par 2 et 2 trades maximum, pause = aucune position ; "journee" = ce que le trader a fait ce jour-là d'après son journal, null si le jour est hors de la période analysée) :
+${JSON.stringify(checkin_stats, null, 2)}
 
 INSTRUCTIONS:
 - DEVISE: tous les montants du trader sont en DOLLARS AMÉRICAINS (USD). Cite les chiffres avec le symbole "$" UNIQUEMENT, JAMAIS "€" ni "EUR". Exemples: "PnL de +2 400 $", "drawdown de -850 $", "objectif 500 $/jour". Aucune mention d'euros nulle part.
@@ -217,6 +229,7 @@ INSTRUCTIONS:
   * Cite des notes mentales récentes (notes_recent) QUAND ELLES EXPLIQUENT un résultat (ex: 'Note du 11/10 "fatigué" → -340$ ce jour-là').
   * Si couverture.pct <50% → le routine_stats n'est pas statistiquement significatif, mentionne-le et pousse "fais ta routine 2 semaines, on reparse".
   * Si routines absent/vide → verdict = "manque de données routine pour analyser le mental" + conseil_mental explicite.
+  * CHECK-INS DU JOUR : s'il y en a, croise le verdict de chaque jour (feu_vert, prudence, pause) avec sa "journee" (a-t-il tradé, résultat du jour) et signale les écarts avec dates et chiffres (ex : trades pris un jour en pause, plus de 2 trades un jour en prudence). Ignore les jours où "journee" est null. Si aucun écart, dis-le en une phrase.
   * Fallback historique : si pas assez de routines, utilise aussi mood_stats, meilleur_mood, notes_psycho_recentes, correlation_plan_score du context sessions (ce que l'IA avait avant).
 Le verdict cite des chiffres réels issus de routine_stats. Le conseil_mental est une action MESURABLE fondée sur SES données (ex: "Coupe la session les jours où tu décoches 'reposé' : -75$ moyenne vs +180$ sinon" — PAS "reste calme" ni "respire", banalités interdites). tilt_signal enum strict {AUCUN, FAIBLE, MODERE, FORT} : AUCUN si régularité émotionnelle solide (confidence stable, checks mentaux ≥70% cochés) ET pas de chute plan_score en série pertes ; FORT si écart >30% WR entre moods/confidence OU chute plan_score >3 pts en série OU notes_recent mentionnent clairement "tilt/revanche/stress".
 

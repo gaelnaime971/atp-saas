@@ -2,7 +2,13 @@
 
 import Card from '@/components/ui/Card'
 import PageHeader from '@/components/ui/PageHeader'
-import { useRoutineForToday } from '@/lib/hooks/useRoutineForToday'
+import { useRoutineForToday, type PreMarketRoutineData } from '@/lib/hooks/useRoutineForToday'
+import { useDailyCheckin } from '@/components/dashboard/checkin/context'
+import { CheckinRoutineCard } from '@/components/dashboard/checkin/CheckinParts'
+import {
+  ROUTINE_CHECK_MINDSET, ROUTINE_CHECK_NO_STRESS, ROUTINE_CHECK_RESTED, routineChecksFromAnswers,
+} from '@/lib/checkin/schedule'
+import { rowToAnswers } from '@/lib/checkin/verdict'
 
 /* ─── Constants ─── */
 
@@ -131,7 +137,30 @@ function SectionCard({ section, done, total, children }: { section: SectionDef; 
 }
 
 export default function PreMarket() {
-  const { data, update, reset, saveStatus, loading } = useRoutineForToday(ALL_CHECKS)
+  const { data: savedData, update: saveUpdate, reset, saveStatus, loading, pristine } = useRoutineForToday(ALL_CHECKS)
+
+  /* ─── Check-in du jour → pré-remplissage ───
+     Tant que la routine du jour n'existe pas en base et que le trader n'y a
+     rien touché, les coches d'état mental qui correspondent clairement au
+     check-in « fait » sont affichées cochées (lib/checkin/schedule.ts).
+     Rien n'est enregistré à l'affichage : la routine n'est créée en base
+     qu'à la première modification du trader (règle inchangée de l'axe
+     Préparation de l'ATP Score), et elle garde alors ces coches. */
+  const checkin = useDailyCheckin()
+  const checkinRow = checkin?.row?.status === 'fait' ? checkin.row : null
+  const prefillChecks: Record<string, boolean> | null = pristine && checkinRow
+    ? (() => {
+        const on = routineChecksFromAnswers(rowToAnswers(checkinRow))
+        return Object.fromEntries([ROUTINE_CHECK_RESTED, ROUTINE_CHECK_NO_STRESS, ROUTINE_CHECK_MINDSET].map(l => [l, !!on[l]]))
+      })()
+    : null
+  const prefilledLabels = prefillChecks ? Object.keys(prefillChecks).filter(l => prefillChecks[l]) : []
+  const data: PreMarketRoutineData = prefillChecks
+    ? { ...savedData, checks: { ...savedData.checks, ...prefillChecks } }
+    : savedData
+  const update = (partial: Partial<PreMarketRoutineData>) => saveUpdate(
+    prefillChecks ? { ...partial, checks: { ...prefillChecks, ...partial.checks } } : partial,
+  )
 
   /* ─── Derived state ─── */
 
@@ -243,6 +272,9 @@ export default function PreMarket() {
           </div>
           }
         />
+
+        {/* ═══ Check-in du jour ═══ */}
+        <CheckinRoutineCard prefilled={prefilledLabels} />
 
         {/* ═══ Global progress ═══ */}
         <div style={{

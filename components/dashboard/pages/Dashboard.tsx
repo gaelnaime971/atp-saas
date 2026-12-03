@@ -24,6 +24,7 @@ import AtpScoreCard from '@/components/dashboard/AtpScoreCard'
 import PropFirmSummary from '@/components/dashboard/PropFirmSummary'
 import type { TradingSession, Profile, TraderAccount, PreMarketRoutine } from '@/lib/types'
 import WelcomeModal from '@/components/dashboard/WelcomeModal'
+import { CheckinPill } from '@/components/dashboard/checkin/CheckinParts'
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, BarElement, Filler, Tooltip } from 'chart.js'
 import { Line, Bar } from 'react-chartjs-2'
 
@@ -399,6 +400,8 @@ export default function Dashboard({ onGoToAnalysis }: DashboardProps = {}) {
           ) : undefined
         }
       />
+      {/* Check-in du jour : statut + bouton pour rouvrir la fenêtre. */}
+      <CheckinPill style={{ marginTop: 12 }} />
       </Reveal>
 
       {/* Rangée Insight IA — trio : Perf/Discipline · Marché/Setup · Psycho/Mental.
