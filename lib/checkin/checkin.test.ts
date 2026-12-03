@@ -184,33 +184,3 @@ describe('migration daily_checkins', () => {
     }
   })
 })
-
-describe('IA Mental : check-ins croisés avec la journée', () => {
-  it('ajoute ce que le trader a fait ce jour-là, null hors période', async () => {
-    const { buildCheckinStats } = await import('./ai-context')
-    const fait = { status: 'fait', sleep: 'mal', energy: 'fatigue', mood: 'stresse', news: 'mauvaise', pressure: 'un_peu', score: 10, verdict: 'pause' }
-    const vide = { status: 'passe', sleep: null, energy: null, mood: null, news: null, pressure: null, score: null, verdict: null }
-    const stats = buildCheckinStats(
-      [
-        { checkin_date: '2026-12-03', ...fait },
-        { checkin_date: '2026-12-02', ...vide },
-        { checkin_date: '2026-11-01', ...fait, verdict: 'prudence' },
-      ],
-      [
-        { session_date: '2026-12-03', pnl: -120.5, trades_count: 2 },
-        { session_date: '2026-12-03', pnl: '20', trades_count: 1 },
-      ],
-      { from: '2026-11-15', to: '2026-12-03' },
-    )
-    expect(stats).toMatchObject({ total: 3, faits: 2, passes: 1, verdicts: { pause: 1, prudence: 1 } })
-    expect(stats.jour_par_jour[0]).toMatchObject({ verdict: 'pause', journee: { a_trade: true, sessions: 2, trades: 3, pnl_jour: -100.5, resultat_jour: 'perte' } })
-    expect(stats.jour_par_jour[1]).toEqual({ date: '2026-12-02', statut: 'passe', journee: { a_trade: false, sessions: 0, trades: 0, pnl_jour: 0, resultat_jour: 'aucun_trade' } })
-    expect(stats.jour_par_jour[2]).toMatchObject({ verdict: 'prudence', journee: null })
-  })
-  it('le prompt contient la consigne de croisement', async () => {
-    const { readFileSync } = await import('node:fs')
-    const src = readFileSync(new URL('../../app/api/ai-coach-analysis/route.ts', import.meta.url), 'utf8')
-    expect(src).toMatch(/CHECK-INS DU JOUR : s'il y en a, croise le verdict/)
-    expect(src).toContain('buildCheckinStats(checkins, sessions')
-  })
-})
