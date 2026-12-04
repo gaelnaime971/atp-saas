@@ -77,7 +77,7 @@ export async function POST(request: Request) {
     const sessions = (sessionsRes.data || []) as SessionRow[]
     const backtests = (backtestsRes.data || []) as BacktestRow[]
     const stats = computeStats(sessions, backtests, opts)
-    const context = compactContext(stats)
+    const context = compactContext(stats, { currency: 'usd' }) // montants en dollars : clés *_usd
 
     // Take only the last ~10 messages to keep payload small
     const trimmed = body.messages.slice(-10)

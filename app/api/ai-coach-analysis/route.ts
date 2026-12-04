@@ -89,7 +89,7 @@ export async function POST(request: Request) {
     }
 
     const stats = computeStats(sessions, backtests, opts)
-    const context = compactContext(stats)
+    const context = compactContext(stats, { currency: 'usd' }) // montants en dollars : clés *_usd
     // Routines et check-ins : chaque jour porte sa « journee » (sessions du
     // journal sur la période analysée), cf. lib/ai/mental-context.ts.
     const period = { from: opts.from, to: opts.to }
@@ -121,7 +121,7 @@ Réponds UNIQUEMENT en JSON valide avec EXACTEMENT cette structure:
 {
   "verdict_general": "2-3 phrases nuancées qui résument l'état général basé sur les chiffres",
   "trend_global": "PROGRESSION ou STAGNATION ou DEGRADATION",
-  "trend_explanation": "1 phrase qui justifie la tendance avec les chiffres recent vs prior",
+  "trend_explanation": "1 phrase qui justifie la tendance avec les chiffres de tendance_recent_vs_older (recent vs older)",
   "forces": [
     { "titre": "Titre court 4-6 mots", "detail": "2-3 phrases concrètes basées sur les chiffres", "impact": "ÉLEVÉ" }
   ],
@@ -159,11 +159,11 @@ Réponds UNIQUEMENT en JSON valide avec EXACTEMENT cette structure:
   "consistance_note_sur_10": 5,
   "force_mentale_note_sur_10": 6,
   "analyse_mentale": {
-    "verdict": "1-2 phrases citant des chiffres réels de mood_stats/plan_correlation/notes_psycho. Ex: 'En 😊 tu fais 65% WR contre 32% en 😐 — ton état émotionnel est ton premier levier.'",
+    "verdict": "1-2 phrases citant des chiffres réels de mood_stats/correlation_plan_score/notes_psycho_recentes. Ex: 'En 😊 tu fais 65% WR contre 32% en 😐 — ton état émotionnel est ton premier levier.'",
     "tilt_signal": "AUCUN ou FAIBLE ou MODERE ou FORT",
-    "tilt_explication": "1 phrase sur le déclencheur observé dans les données. Ex: 'ton plan_score chute de 8 à 4 après 2 pertes consécutives.' Si tilt_signal=AUCUN, décris pourquoi la régularité est bonne.",
+    "tilt_explication": "1 phrase sur le déclencheur observé dans les données. Ex: 'ton respect du plan chute de 8 à 4 après 2 pertes consécutives.' Si tilt_signal=AUCUN, décris pourquoi la régularité est bonne.",
     "regularite_emotionnelle_note_sur_10": 7,
-    "conseil_mental": "1 action MESURABLE basée sur SES données. Ex: 'Coupe la session à la 2e perte : ton plan_score chute de 8 à 4 après.' PAS de banalités type 'reste calme' / 'respire' / 'garde ton sang-froid'."
+    "conseil_mental": "1 action MESURABLE basée sur SES données. Ex: 'Coupe la session à la 2e perte : ton respect du plan chute de 8 à 4 après.' PAS de banalités type 'reste calme' / 'respire' / 'garde ton sang-froid'."
   },
   "message_motivant": "1 phrase puissante de coach, pas une banalité"
 }

@@ -225,7 +225,7 @@ export function buildCheckinStats(
           etat_esprit: c.mood,
           nouvelle_marquante: c.news,
           besoin_que_la_session_rapporte: c.pressure,
-          forme_sur_100: c.score,
+          score_forme_checkin_sur_100: c.score,
           verdict: c.verdict,
           journee: journee(c.checkin_date),
         }
@@ -241,7 +241,7 @@ export const ROUTINES_HEADER =
   `ROUTINES PRÉ-MARCHÉ — routine_stats (30 derniers jours — état déclaré AVANT chaque session, c'est la source la plus directe pour l'analyse mentale ; chaque entrée de routines_jour_par_jour porte sa ${JOURNEE_FIELDS}) :`
 
 export const CHECKINS_HEADER =
-  `CHECK-INS DU JOUR — checkin_stats (30 derniers jours — 5 questions posées à l'ouverture du dashboard, avant de trader ; statut "passe" = le trader a passé le check-in ; verdict feu_vert = risque habituel, prudence = risque divisé par 2 et 2 trades maximum, pause = aucune position ; chaque entrée de jour_par_jour porte sa ${JOURNEE_FIELDS}) :`
+  `CHECK-INS DU JOUR — checkin_stats (30 derniers jours — 5 questions posées à l'ouverture du dashboard, avant de trader ; statut "passe" = le trader a passé le check-in ; score_forme_checkin_sur_100 = score global du check-in sur 100, calculé sur les 5 réponses (100 = toutes favorables), ce n'est PAS l'énergie (l'énergie est la réponse energie) ; verdict feu_vert = risque habituel, prudence = risque divisé par 2 et 2 trades maximum, pause = aucune position ; chaque entrée de jour_par_jour porte sa ${JOURNEE_FIELDS}) :`
 
 /** Bloc « mental » des INSTRUCTIONS (routines, check-ins, fallback). */
 export const MENTAL_INSTRUCTIONS = `- BLOC MENTAL — OBLIGATOIRE. Le champ "analyse_mentale" est le différenciateur clé de ce produit (le trader a une formation neuroscience). PRIORITÉ ABSOLUE aux ROUTINES PRÉ-MARCHÉ ci-dessus (routine_stats) — c'est l'état déclaré AVANT la session (confidence, bias, checks_mentaux, note), la source la plus directe pour analyser le mental. Croise-les systématiquement avec le résultat du MÊME JOUR, donné par la "journee" de chaque entrée de routines_jour_par_jour (ignore les jours où "journee" est null) :

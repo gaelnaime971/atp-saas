@@ -125,3 +125,87 @@ describe('consignes routine et check-in : aucune clé absente', () => {
     for (const f of OUTPUT_FIELDS) expect(route).toContain(`"${f}"`)
   })
 })
+
+// ─── Garde étendue : tout le prompt de l'analyse IA ───────────────────
+
+describe('prompt complet de l’analyse IA : aucune clé absente', () => {
+  const route = readFileSync(new URL('../../app/api/ai-coach-analysis/route.ts', import.meta.url), 'utf8')
+  const start = route.indexOf('const prompt = `')
+  const end = route.indexOf('`\n', start + 16)
+  // Texte du prompt tel qu'envoyé : constantes substituées, autres ${…} retirés.
+  const prompt = route.slice(start + 16, end)
+    .replace('${ROUTINES_HEADER}', ROUTINES_HEADER)
+    .replace('${CHECKINS_HEADER}', CHECKINS_HEADER)
+    .replace('${MENTAL_INSTRUCTIONS}', MENTAL_INSTRUCTIONS)
+    .replace(/\$\{[^}]*\}/g, '')
+
+  // Format de réponse demandé : bloc JSON après « EXACTEMENT cette structure: ».
+  const fmtStart = prompt.indexOf('{', prompt.indexOf('EXACTEMENT cette structure:'))
+  const fmtEnd = prompt.indexOf('\n}\n', fmtStart) + 2
+  const format = JSON.parse(prompt.slice(fmtStart, fmtEnd)) as unknown
+  const outputKeys = new Set<string>()
+  collect(format, outputKeys, new Set())
+
+  const dataKeys = new Set<string>()
+  const dataValues = new Set<string>()
+  collect(compactContext(computeStats(SESSIONS, [], { from: PERIOD.from, to: PERIOD.to }), { currency: 'usd' }), dataKeys, dataValues)
+  collect(buildRoutineStats(ROUTINES, SESSIONS, PERIOD), dataKeys, dataValues)
+  collect(buildCheckinStats(CHECKINS, SESSIONS, PERIOD), dataKeys, dataValues)
+
+  const BLOCKS = ['routine_stats', 'checkin_stats']
+  const PROSE = ['respire']
+
+  const cited = new Set([
+    ...prompt.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?:\.[a-z][a-z0-9_]*)?\b/g) ?? [],
+    ...(prompt.match(/\b[a-z]+\.[a-z_]+\b/g) ?? []),
+    ...[...prompt.matchAll(/"([a-z_]+)"/g)].map(m => m[1]),
+  ])
+
+  it('le prompt est lu en entier et le format de réponse est un JSON valide', () => {
+    expect(prompt).toContain('INSTRUCTIONS:')
+    expect(prompt).toContain('BLOC MENTAL')
+    expect(prompt).toContain('Donne 3 à 5 forces')
+    expect(cited.size).toBeGreaterThan(40)
+    expect(outputKeys.size).toBeGreaterThan(40)
+    expect(outputKeys).toContain('analyse_mentale')
+    expect(outputKeys).toContain('trend_explanation')
+  })
+
+  it('chaque clé citée existe : données envoyées, champ de réponse, nom de bloc ou valeur', () => {
+    const missing = [...cited].filter(k =>
+      !dataKeys.has(k) && !dataValues.has(k) && !outputKeys.has(k) && !BLOCKS.includes(k) && !PROSE.includes(k))
+    expect(missing).toEqual([])
+  })
+
+  it('plus aucun des écarts relevés', () => {
+    expect(prompt).not.toMatch(/plan_correlation|notes_psycho\b|recent vs prior|forme_sur_100|trades_last/)
+    expect(prompt).toContain('tendance_recent_vs_older')
+    expect(prompt).toContain('score_forme_checkin_sur_100')
+  })
+})
+
+describe('montants : clés en _usd pour l’analyse et le chat IA, Jarvis inchangé', () => {
+  const stats = computeStats(SESSIONS, [], { from: PERIOD.from, to: PERIOD.to })
+  const legacy = compactContext(stats)
+  const usd = compactContext(stats, { currency: 'usd' })
+  const EUR_KEYS = ['pnl_total_eur', 'expectancy_eur', 'avg_winner_eur', 'avg_loser_eur', 'max_drawdown_eur', 'meilleur_jour_valeur_eur', 'pire_jour_valeur_eur']
+
+  it('usd : plus aucune clé _eur, mêmes valeurs, même ordre', () => {
+    expect(Object.keys(usd).filter(k => k.endsWith('_eur'))).toEqual([])
+    expect(Object.keys(usd)).toEqual(Object.keys(legacy).map(k => k.replace(/_eur$/, '_usd')))
+    expect(Object.values(usd)).toEqual(Object.values(legacy))
+    for (const k of EUR_KEYS) expect(usd).toHaveProperty(k.replace(/_eur$/, '_usd'))
+  })
+  it('sans option : noms historiques gardés (données de Jarvis inchangées)', () => {
+    expect(Object.keys(legacy).filter(k => k.endsWith('_eur'))).toEqual(EUR_KEYS)
+    const brain = readFileSync(new URL('../jarvis/brain.ts', import.meta.url), 'utf8')
+    expect(brain).toContain('statsCompact = compactContext(stats)\n')
+  })
+  it('l’analyse et le chat IA demandent les clés en dollars', () => {
+    for (const r of ['ai-coach-analysis', 'ai-coach-chat']) {
+      const src = readFileSync(new URL(`../../app/api/${r}/route.ts`, import.meta.url), 'utf8')
+      expect(src).toContain("compactContext(stats, { currency: 'usd' })")
+      expect(src).toMatch(/DOLLARS AMÉRICAINS \(USD\)/)
+    }
+  })
+})

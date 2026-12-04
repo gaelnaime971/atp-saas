@@ -570,8 +570,20 @@ export function computeStats(
 /**
  * Build a compact context object for the AI prompt — strips noisy / large series
  * (equity curve, daily series, rolling win rate) and keeps the actionable signals.
+ *
+ * Devise des noms de clés de montants : tous les montants du dashboard sont
+ * en dollars. `currency: 'usd'` (analyse IA et chat IA) nomme les clés
+ * `*_usd`. Sans option, les noms historiques `*_eur` sont gardés tels quels
+ * pour Jarvis (lib/jarvis/brain.ts), dont les données ne changent pas.
+ * Seuls les noms changent, jamais les valeurs ni l'ordre des clés.
  */
-export function compactContext(stats: Stats): Record<string, unknown> {
+export function compactContext(stats: Stats, opts: { currency?: 'eur' | 'usd' } = {}): Record<string, unknown> {
+  const ctx = compactContextLegacy(stats)
+  if (opts.currency !== 'usd') return ctx
+  return Object.fromEntries(Object.entries(ctx).map(([k, v]) => [k.replace(/_eur$/, '_usd'), v]))
+}
+
+function compactContextLegacy(stats: Stats): Record<string, unknown> {
   return {
     periode: stats.period_label,
     sessions_total: stats.sessions_count,
