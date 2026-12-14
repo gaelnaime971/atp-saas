@@ -121,6 +121,14 @@
   --color-outcome-pas-interesse:  #ef4444;   /* Pas intéressé */
   --color-outcome-closed:         #22c55e;   /* Closé (outcome, distinct de status-closed) */
 
+  /* Catégories de la page Productivité (tâches et blocs de la journée) — 5 tokens.
+     trading partage l'or accent : intention distincte (catégorie, pas action). */
+  --color-cat-trading:  #c9a574;   /* Trading */
+  --color-cat-corps:    #b7a8f5;   /* Corps & mental (sport, méditation, WHOOP) */
+  --color-cat-business: #7ec8f2;   /* Business (prospects, visios, messages) */
+  --color-cat-contenu:  #f2a9cb;   /* Contenu (réels, posts, diffusion) */
+  --color-cat-perso:    #a1a1aa;   /* Perso */
+
   /* --- Compat tokens Tailwind ---
      Nécessaires pour que les classes historiques `bg-background`,
      `text-foreground`, `border-border` (utilisées par le @layer base
@@ -214,6 +222,13 @@
   --color-payout-rgb:        168, 85, 247;   /* même valeur que --color-status-closed-rgb, deux intentions distinctes */
   --color-status-closed-rgb: 168, 85, 247;   /* même valeur que --color-payout-rgb, deux intentions distinctes */
   --color-info-rgb:          59, 130, 246;
+
+  /* Catégories Productivité (mêmes valeurs que --color-cat-*) */
+  --color-cat-trading-rgb:  201, 165, 116;
+  --color-cat-corps-rgb:    183, 168, 245;
+  --color-cat-business-rgb: 126, 200, 242;
+  --color-cat-contenu-rgb:  242, 169, 203;
+  --color-cat-perso-rgb:    161, 161, 170;
 
   /* --- RGB tuples Pipeline (33 tokens, mêmes intentions que ci-dessus) ---
      Chaque -rgb correspond exactement au token color. Plusieurs -rgb peuvent

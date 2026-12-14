@@ -8,7 +8,7 @@ export type AdminPage =
   | 'tasks' | 'broadcast' | 'bibliotheque' | 'bilan'
   | 'prospects' | 'pipeline' | 'content'
   | 'recap-live' | 'trading-perso' | 'settings'
-  | 'terminal-agenda'
+  | 'terminal-agenda' | 'productivite'
 
 // ═══════════════════════════════════════════════════════════════
 // Icons (16×16 = w-4 h-4) — chemins SVG conservés à l'identique
@@ -34,6 +34,7 @@ const IconBook     = <svg className="w-4 h-4" fill="none" stroke="currentColor" 
 const IconCheck    = <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
 const IconTrending = <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M2.25 18L9 11.25l4.306 4.306a11.95 11.95 0 015.814-5.518l2.74-1.22m0 0l-5.94-2.28m5.94 2.28l-2.28 5.941" /></svg>
 const IconLive     = <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3.75 3v11.25A2.25 2.25 0 006 16.5h2.25M3.75 3h-1.5m1.5 0h16.5m0 0h1.5m-1.5 0v11.25A2.25 2.25 0 0118 16.5h-2.25m-7.5 0h7.5m-7.5 0l-1 3m8.5-3l1 3m0 0l.5 1.5m-.5-1.5h-9.5m0 0l-.5 1.5m.75-9l3-1.5M12 12.75l3 1.5M12 12.75V18" /></svg>
+const IconFocus    = <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" strokeWidth={1.5} /><circle cx="12" cy="12" r="4.5" strokeWidth={1.5} /><circle cx="12" cy="12" r="1" strokeWidth={1.5} /></svg>
 const IconSettings = <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
 
 // ═══════════════════════════════════════════════════════════════
@@ -52,6 +53,7 @@ export const ADMIN_NAV: NavGroup<AdminNavId>[] = [
     label: 'Aujourd\'hui',
     items: [
       { id: 'overview', label: 'Vue globale', icon: IconHome },
+      { id: 'productivite', label: 'Productivité', icon: IconFocus, badge: 'Nouveau' },
       { id: 'calendar', label: 'Calendrier',  icon: IconCalendar },
       { id: 'tasks',    label: 'Tâches',      icon: IconCheckbox },
     ],

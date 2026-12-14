@@ -28,6 +28,7 @@ import Pipeline from '@/components/admin/pages/Pipeline'
 import ContentManager from '@/components/admin/pages/ContentManager'
 import RecapTradeLive from '@/components/admin/pages/RecapTradeLive'
 import TradingPerso from '@/components/admin/pages/TradingPerso'
+import Productivity from '@/components/admin/pages/productivity/Productivity'
 import AdminTopbarStats from '@/components/admin/TopbarStats'
 import AdminChatWidget from '@/components/chat/AdminChatWidget'
 
@@ -53,6 +54,7 @@ const pageTitles: Record<AdminPage, string> = {
   'trading-perso': 'Trading Perso',
   settings: 'Paramètres',
   'terminal-agenda': 'Agenda Terminal',
+  productivite: 'Productivité',
 }
 
 // Date de la topbar : calculée dans le navigateur seulement. Le serveur (UTC sur
@@ -71,6 +73,7 @@ export default function AdminDashboard() {
   const [openNewTrader, setOpenNewTrader] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const { name, avatarUrl, logout } = useSidebarProfile()
+  const firstName = (name ?? '').trim().split(/\s+/)[0] ?? ''
   const router = useRouter()
 
   const paletteItems = useMemo(
@@ -128,6 +131,7 @@ export default function AdminDashboard() {
       case 'trading-perso': return <TradingPerso />
       case 'settings': return <Settings />
       case 'terminal-agenda': return <TerminalAgenda />
+      case 'productivite': return <Productivity firstName={firstName} onNavigate={setActivePage} />
       default: return <Overview />
     }
   }
