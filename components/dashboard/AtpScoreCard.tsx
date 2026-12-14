@@ -17,9 +17,10 @@ import { prefersReducedMotion } from '@/lib/motion'
 /**
  * ATP Score — carte data pure, sans dépendance IA.
  *
- * Calcule 6 axes normalisés 0-100 sur les sessions passées (Win Rate,
- * Profit Factor, Respect plan, Régularité, R:R, Gestion du risque),
- * dérive une note globale (moyenne des axes valides, minimum 3 axes)
+ * Calcule 7 axes normalisés 0-100 sur les sessions passées (Win Rate,
+ * Profit Factor, Respect plan, Régularité, R:R, Gestion du risque,
+ * Préparation), dérive une note globale (moyenne des axes notés,
+ * minimum 3 axes ; un axe « en attente » ne compte pas)
  * et attribue un palier qualitatif :
  *
  *   score < 40  → "À travailler"  (warn ambre)
@@ -73,12 +74,13 @@ const TONE_RGB: Record<AtpTone, string> = {
 export default function AtpScoreCard({ sessions, routines, scopeLabel }: Props) {
   const result = useMemo(() => atpScore(sessions, routines), [sessions, routines])
 
-  // Data pour Recharts : chaque axe null → 0 sur le radar (visuellement
-  // honnête : "pas mesuré = zéro contribution") + suffixe "·" sur le
-  // label pour signaler la data manquante.
-  const radarData = result.axes.map(a => ({
-    axis: a.score == null ? `${shortLabel(a.label)}·` : shortLabel(a.label),
-    value: a.score ?? 0,
+  // Data pour Recharts. Un axe sans note (pas assez de données) n'est JAMAIS
+  // dessiné à 0 : il reste sur la grille avec « en attente », et le polygone
+  // relie directement les axes notés voisins (voir NotedPolygon).
+  const radarData: RadarDatum[] = result.axes.map(a => ({
+    axis: shortLabel(a.label),
+    value: a.score,
+    pending: a.score == null,
   }))
 
   const tooltipText = buildTooltip(result.axes)
@@ -130,7 +132,7 @@ function Header({ tooltipText, scopeLabel }: { tooltipText: string; scopeLabel: 
       {/* Tooltip natif — v1 sans popover custom */}
       <span
         title={tooltipText}
-        aria-label="Explication des 6 axes"
+        aria-label="Explication des 7 axes"
         style={{
           width: 22, height: 22, borderRadius: '50%',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -161,7 +163,7 @@ function EmptyBody({ validCount }: { validCount: number }) {
         Trade encore un peu pour débloquer ton ATP Score.
       </div>
       <div style={{ fontSize: 11, color: 'var(--color-text-3)' }}>
-        {validCount}/6 axes disponibles · minimum 3 requis
+        {validCount}/7 axes disponibles · minimum 3 requis
       </div>
     </div>
   )
@@ -172,10 +174,12 @@ function Body({
   radarData,
 }: {
   result: ReturnType<typeof atpScore>
-  radarData: Array<{ axis: string; value: number }>
+  radarData: RadarDatum[]
 }) {
   const color = TONE_COLOR[result.tone]
   const rgb = TONE_RGB[result.tone]
+  const pendingAxes = result.axes.filter(a => a.score == null)
+  const pendingByAxis = new Set(radarData.filter(d => d.pending).map(d => d.axis))
 
   return (
     <div style={{
@@ -205,9 +209,14 @@ function Body({
         }}>
           {result.label}
         </div>
-        {result.validCount < 6 && (
-          <div style={{ fontSize: 10, color: 'var(--color-text-3)', marginTop: 2 }}>
-            {result.validCount}/6 axes évalués
+        {pendingAxes.length > 0 && (
+          <div style={{ fontSize: 10, color: 'var(--color-text-3)', marginTop: 2, lineHeight: 1.45 }}>
+            <div>{result.validCount}/7 axes évalués</div>
+            {pendingAxes.map(a => (
+              <div key={a.key}>
+                {shortLabel(a.label)} en attente : {a.pending}
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -219,7 +228,7 @@ function Body({
             <PolarGrid stroke="var(--color-border-subtle)" />
             <PolarAngleAxis
               dataKey="axis"
-              tick={{ fontSize: 10, fill: 'var(--color-text-2)' }}
+              tick={props => <AxisTick {...(props as AxisTickProps)} pending={pendingByAxis} />}
             />
             <PolarRadiusAxis
               domain={[0, 100]}
@@ -231,6 +240,7 @@ function Body({
               stroke={color}
               fill={`rgba(${rgb}, 0.25)`}
               strokeWidth={2}
+              shape={NotedPolygon}
               // Anim d'entrée : 700ms ease-out, cohérent avec les charts
               // du dashboard. reduced-motion → isAnimationActive=false
               // (radar rendu direct sans tween Recharts).
@@ -242,6 +252,53 @@ function Body({
         </ResponsiveContainer>
       </div>
     </div>
+  )
+}
+
+interface RadarDatum {
+  axis: string
+  value: number | null
+  pending: boolean
+}
+
+interface AxisTickProps {
+  x: number
+  y: number
+  textAnchor?: 'start' | 'middle' | 'end' | 'inherit'
+  payload: { value: string }
+}
+
+/** Libellé d'axe ; un axe sans note affiche « en attente » en dessous, en atténué. */
+function AxisTick({ x, y, textAnchor, payload, pending }: AxisTickProps & { pending: Set<string> }) {
+  const isPending = pending.has(payload.value)
+  return (
+    <text x={x} y={y} textAnchor={textAnchor} fontSize={10} dominantBaseline="central">
+      <tspan x={x} fill={isPending ? 'var(--color-text-3)' : 'var(--color-text-2)'}>{payload.value}</tspan>
+      {isPending && <tspan x={x} dy={11} fontSize={9} fill="var(--color-text-3)">en attente</tspan>}
+    </text>
+  )
+}
+
+interface PolygonProps {
+  points?: Array<{ x: number; y: number; payload?: RadarDatum }>
+  stroke?: string
+  fill?: string
+  strokeWidth?: number | string
+}
+
+/**
+ * Polygone du radar sur les seuls axes notés : un axe « en attente » n'a pas
+ * de sommet (au lieu d'un sommet au centre, qui le ferait lire comme un 0).
+ */
+function NotedPolygon(props: PolygonProps) {
+  const pts = (props.points ?? []).filter(p => p.payload && !p.payload.pending)
+  if (pts.length < 2) return <g />
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x},${p.y}`).join('') + 'Z'
+  return (
+    <path
+      d={d} fill={props.fill} stroke={props.stroke} strokeWidth={props.strokeWidth}
+      strokeLinejoin="round" className="recharts-polygon"
+    />
   )
 }
 
@@ -266,9 +323,9 @@ function shortLabel(label: string): string {
  * Séparateurs \n\n car un tooltip HTML natif ne rend que du texte brut.
  */
 function buildTooltip(axes: ReturnType<typeof atpScore>['axes']): string {
-  const header = 'ATP Score = moyenne des 6 axes suivants (minimum 3 axes valides pour afficher un score global).\n\n'
+  const header = 'ATP Score = moyenne des axes notés parmi les 7 suivants (minimum 3 pour afficher un score global). Un axe en attente ne compte pas.\n\n'
   const lines = axes.map(a => {
-    const val = a.score == null ? 'N/A' : `${a.score}/100`
+    const val = a.score == null ? `en attente (${a.pending})` : `${a.score}/100`
     return `• ${a.label} — ${val}\n  ${a.explain}`
   }).join('\n\n')
   const footer = '\n\nPaliers : <40 À travailler · <60 Correct · <80 Solide · ≥80 Excellent'

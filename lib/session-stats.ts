@@ -53,6 +53,8 @@ export interface AtpAxis {
   key: AtpAxisKey
   label: string
   score: number | null   // 0-100 arrondi, null si data insuffisante
+  /** Raison de l'attente quand score est null (ex. « au moins 3 pertes enregistrées »), sinon null. */
+  pending: string | null
   explain: string        // pour tooltip riche
 }
 
@@ -80,6 +82,25 @@ function parseSetup(setup: string | null | undefined): Record<string, unknown> {
   }
 }
 
+/**
+ * Note de l'axe « Gestion du risque » à partir du ratio perte max / perte moyenne
+ * (formule validée en octobre) : ratio 1 → 100, 3 → 55, 5 ou plus → 0,
+ * linéaire entre ces points, jamais au-dessus de 100.
+ */
+export function riskScoreFromRatio(ratio: number): number {
+  if (Number.isNaN(ratio)) return 0
+  if (ratio <= 1) return 100
+  if (ratio <= 3) return 100 - (ratio - 1) * 22.5
+  if (ratio < 5) return 55 - (ratio - 3) * 27.5
+  return 0
+}
+
+/** Note d'axe arrondie et bornée à 0-100 ; null reste null (axe en attente). */
+function axisScore(v: number | null): number | null {
+  if (v == null || !Number.isFinite(v)) return null
+  return Math.max(0, Math.min(100, Math.round(v)))
+}
+
 function num(v: unknown): number | null {
   if (v == null) return null
   const n = Number(v)
@@ -93,8 +114,9 @@ function num(v: unknown): number | null {
  * valides).
  *
  * Formules détaillées dans les commentaires de chaque axe. Chaque axe
- * qui n'a pas assez de data renvoie null (exclu de la moyenne globale
- * mais rendu comme "N/A" dans le radar).
+ * qui n'a pas assez de data renvoie score null + `pending` (sa raison) :
+ * exclu de la moyenne globale, affiché « en attente » dans le radar,
+ * jamais dessiné à 0.
  *
  * Paramètre `routines` OPTIONNEL : si absent, l'axe "Préparation" (axe 7)
  * renvoie null et les 6 autres restent intacts. Rétrocompatible avec les
@@ -161,9 +183,7 @@ export function atpScore(
     const maxL = Math.max(...losses)
     const avgL = losses.reduce((a, b) => a + b, 0) / losses.length
     if (avgL > 0) {
-      const ratio = maxL / avgL
-      // ratio=1 → 100 · ratio=2 → 85 · ratio=3 → 55 · ratio≥5 → 0
-      riskScore = Math.max(0, 100 - (ratio - 1.5) * 30)
+      riskScore = riskScoreFromRatio(maxL / avgL)
     }
   }
 
@@ -208,21 +228,27 @@ export function atpScore(
     }
   }
 
+  // Un axe sans assez de données n'a pas de note : il est « en attente » avec
+  // sa raison, n'est jamais dessiné à 0 et ne compte pas dans le score global.
+  const axis = (key: AtpAxisKey, label: string, raw: number | null, pending: string, explain: string): AtpAxis => {
+    const score = axisScore(raw)
+    return { key, label, score, pending: score == null ? pending : null, explain }
+  }
   const axes: AtpAxis[] = [
-    { key: 'winrate',     label: 'Win Rate',        score: wrScore != null ? Math.round(wrScore) : null,
-      explain: 'Pourcentage de sessions gagnantes. Direct : 55% WR → 55/100.' },
-    { key: 'pf',          label: 'Profit Factor',   score: pfScore != null ? Math.round(pfScore) : null,
-      explain: 'Somme des gains ÷ somme des pertes. PF=1 → 50, PF=2 → 75, PF≥3 → 100.' },
-    { key: 'plan',        label: 'Respect plan',    score: planScore != null ? Math.round(planScore) : null,
-      explain: 'Moyenne de tes plan_score (0-10) × 10. Minimum 3 sessions avec plan_score renseigné.' },
-    { key: 'consistency', label: 'Régularité',      score: consistencyScore != null ? Math.round(consistencyScore) : null,
-      explain: 'Consistency propfirm : meilleur jour ÷ total. ≤30% du total → 100, plus élevé fait baisser la note.' },
-    { key: 'rr',          label: 'Ratio R:R',       score: rrScore != null ? Math.round(rrScore) : null,
-      explain: 'Moyenne de tes r_value. R=1 → 50, R=2 → 75, R≥3 → 100. Minimum 3 sessions avec r_value renseigné.' },
-    { key: 'risk',        label: 'Gestion risque',  score: riskScore != null ? Math.round(riskScore) : null,
-      explain: 'Cohérence de la taille de tes pertes : plus grosse perte ÷ perte moyenne. Ratio proche de 1 → 100. Minimum 3 pertes.' },
-    { key: 'prep',        label: 'Préparation',     score: prepScore != null ? Math.round(prepScore) : null,
-      explain: '% des jours de trading (30 derniers) où tu as enregistré ta routine pré-marché. Note la régularité, jamais le contenu — ton honnêteté ne baisse jamais ton score.' },
+    axis('winrate', 'Win Rate', wrScore, 'au moins 1 session enregistrée',
+      'Pourcentage de sessions gagnantes. Direct : 55% WR → 55/100.'),
+    axis('pf', 'Profit Factor', pfScore, 'au moins 1 session gagnante ou perdante',
+      'Somme des gains ÷ somme des pertes. PF=1 → 50, PF=2 → 75, PF≥3 → 100.'),
+    axis('plan', 'Respect plan', planScore, 'au moins 3 sessions avec une note de respect du plan',
+      'Moyenne de tes plan_score (0-10) × 10. Minimum 3 sessions avec plan_score renseigné.'),
+    axis('consistency', 'Régularité', consistencyScore, 'au moins 3 jours de trading',
+      'Consistency propfirm : meilleur jour ÷ total. ≤30% du total → 100, plus élevé fait baisser la note.'),
+    axis('rr', 'Ratio R:R', rrScore, 'au moins 3 sessions avec un R renseigné',
+      'Moyenne de tes r_value. R=1 → 50, R=2 → 75, R≥3 → 100. Minimum 3 sessions avec r_value renseigné.'),
+    axis('risk', 'Gestion risque', riskScore, 'au moins 3 pertes enregistrées',
+      'Cohérence de la taille de tes pertes : plus grosse perte ÷ perte moyenne. Ratio 1 → 100, 3 → 55, 5 ou plus → 0. Minimum 3 pertes.'),
+    axis('prep', 'Préparation', prepScore, 'au moins 3 jours de trading sur les 30 derniers jours',
+      '% des jours de trading (30 derniers) où tu as enregistré ta routine pré-marché. Note la régularité, jamais le contenu — ton honnêteté ne baisse jamais ton score.'),
   ]
 
   const valid = axes.filter(a => a.score !== null)
