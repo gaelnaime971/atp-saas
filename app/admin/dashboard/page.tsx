@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import Avatar from '@/components/ui/Avatar'
 import AppShell from '@/components/ui/AppShell'
@@ -55,7 +55,18 @@ const pageTitles: Record<AdminPage, string> = {
   'terminal-agenda': 'Agenda Terminal',
 }
 
+// Date de la topbar : calculée dans le navigateur seulement. Le serveur (UTC sur
+// Vercel) n'est pas dans le même jour que l'admin le soir : la rendre côté serveur
+// casserait l'hydratation.
+const subscribeMinute = (cb: () => void) => {
+  const iv = setInterval(cb, 60_000)
+  return () => clearInterval(iv)
+}
+const clientTodayLabel = () => new Date().toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })
+const serverTodayLabel = () => ''
+
 export default function AdminDashboard() {
+  const todayLabel = useSyncExternalStore(subscribeMinute, clientTodayLabel, serverTodayLabel)
   const [activePage, setActivePage] = useState<AdminPage>('overview')
   const [openNewTrader, setOpenNewTrader] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -211,12 +222,14 @@ export default function AdminDashboard() {
             <>
               <AdminTopbarStats />
               <div className="h-5 w-px shrink-0" style={{ background: 'var(--color-border-subtle)' }} />
-              <span
-                className="text-xs px-3 py-1.5 rounded-lg font-mono shrink-0"
-                style={{ color: 'var(--color-text-3)', border: '1px solid var(--color-border-subtle)', background: 'var(--color-surface-1)' }}
-              >
-                {new Date().toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}
-              </span>
+              {todayLabel && (
+                <span
+                  className="text-xs px-3 py-1.5 rounded-lg font-mono shrink-0"
+                  style={{ color: 'var(--color-text-3)', border: '1px solid var(--color-border-subtle)', background: 'var(--color-surface-1)' }}
+                >
+                  {todayLabel}
+                </span>
+              )}
               <button
                 onClick={handleNewTrader}
                 className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all hover:opacity-90"
