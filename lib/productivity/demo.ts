@@ -4,7 +4,9 @@
  * ════════════════════════════════════════════════════════════════════
  *
  * TOUT ce qui est fictif sur la page vit ici, et seulement ici :
- * tâches, agenda Google, WHOOP, diffusion, messages, trading, objectifs.
+ * WHOOP, trading du jour, prospects, cap du mois. Les tâches, le rituel,
+ * la diffusion, les messages et la clôture sont dans Supabase
+ * (store.ts / sync.ts) ; l'agenda vient de Google (calendar.ts).
  * Aux étapes suivantes, chaque bloc sera remplacé par une vraie source
  * (tables Supabase, Google Agenda, API WHOOP, sessions de trading) :
  * le nom de la source cible est indiqué au-dessus de chaque export.
@@ -56,7 +58,8 @@ export const DEMO_TASKS: DemoTask[] = [
   { id: 't8', title: 'Backtest : 20 setups FVG sur YM', cat: 'trading' },
 ]
 
-// ─── Agenda Google (future synchro Google Agenda) ─────────────────────
+// ─── Blocs fixes de la journée (créneaux messages, clôture) ───────────
+// Les rendez-vous viennent de Google Agenda (calendar.ts), plus d'ici.
 
 export interface DemoEvent {
   id: string
@@ -66,8 +69,6 @@ export interface DemoEvent {
   note?: string
   s: number
   e: number
-  /** Rendez-vous Google avec visio. */
-  meet?: boolean
   /** Créneau messages n° (0 ou 1). */
   slot?: number
   /** Bloc « Clôture de journée ». */
@@ -76,12 +77,8 @@ export interface DemoEvent {
   passive?: boolean
 }
 
-export const DEMO_EVENTS: DemoEvent[] = [
-  { id: 'coach', cat: 'business', icon: 'video', title: 'Visio · coach neurosciences', note: 'atelier mental', s: 510, e: 540, meet: true },
-  { id: 'dej', cat: 'perso', icon: 'coffee', title: 'Déjeuner', s: 780, e: 825, passive: true },
+export const DAY_ROUTINE_BLOCKS: DemoEvent[] = [
   { id: 'msg1', cat: 'business', icon: 'inbox', title: 'Créneau messages', note: 'WhatsApp, SMS, DM', s: 825, e: 855, slot: 0 },
-  { id: 'call', cat: 'business', icon: 'video', title: 'Appel découverte · coaching', note: 'Google Meet', s: 870, e: 915, meet: true },
-  { id: 'assoc', cat: 'business', icon: 'users', title: 'Point associé', note: 'Google Meet', s: 1050, e: 1080, meet: true },
   { id: 'msg2', cat: 'business', icon: 'inbox', title: 'Créneau messages', note: 'WhatsApp, SMS, DM', s: 1095, e: 1125, slot: 1 },
   { id: 'clo', cat: 'corps', icon: 'moon', title: 'Clôture de journée', note: 'bilan et demain', s: 1140, e: 1155, closing: true },
 ]
@@ -94,9 +91,6 @@ export const DEMO_SLOTS = [
   { s: 825, e: 855 },
   { s: 1095, e: 1125 },
 ]
-
-/** Demain, pour la clôture. */
-export const DEMO_TOMORROW_MEETINGS = 2
 
 // ─── WHOOP (future API WHOOP + fréquence cardiaque Bluetooth) ─────────
 

@@ -7,7 +7,7 @@ import { timelineRows, firstFreeSlot, nextOpenBlock, GAP_MIN, PLAN_MIN } from '.
 import { parseQuickAdd } from './quick-add'
 import { recoveryZone, forcesPrudence, heartAlert, nextThreshold, checkinPrefill, type HeartSample } from './body'
 import { breathPhase } from './breath'
-import { demoHeartRate, DEMO_TASKS, DEMO_EVENTS } from './demo'
+import { demoHeartRate, DEMO_TASKS, DAY_ROUTINE_BLOCKS } from './demo'
 
 describe('ouverture US convertie dans le fuseau de l’admin', () => {
   it('hiver : 9:30 New York = 10:30 en Guadeloupe, clôture 17:00', () => {
@@ -169,7 +169,7 @@ describe('frise de la journée', () => {
     expect(nextOpenBlock(list, 610, () => false, x => x.id === 'a')?.id).toBe('b')
   })
   it('les blocs de démo sont triables et cohérents', () => {
-    for (const e of DEMO_EVENTS) expect(e.e).toBeGreaterThan(e.s)
+    for (const e of DAY_ROUTINE_BLOCKS) expect(e.e).toBeGreaterThan(e.s)
   })
 })
 

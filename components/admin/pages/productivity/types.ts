@@ -32,6 +32,8 @@ export interface DayBlock {
   passive?: boolean
   /** Séance de sport détectée par WHOOP. */
   whoop?: boolean
+  /** Rendez-vous Google Agenda (avec `meet`) : lien de visio, s'il y en a un. */
+  link?: string | null
 }
 
 export interface HeroAction {

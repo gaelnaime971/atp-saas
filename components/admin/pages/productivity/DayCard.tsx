@@ -6,7 +6,7 @@ import { hm, durTxt, human } from '@/lib/productivity/format'
 import { DEMO_CANDLES } from '@/lib/productivity/demo'
 import type { RitualStepKey, RitualStepState } from '@/lib/productivity/ritual'
 import type { DayBlock } from './types'
-import { CardFrame, Check, DemoBadge, Icon, Toast, CAT, catColor, catTint } from './parts'
+import { CardFrame, Check, Icon, Toast, CAT, catColor, catTint } from './parts'
 import s from './productivity.module.css'
 
 interface Props {
@@ -26,6 +26,9 @@ interface Props {
   onToggle: (b: DayBlock) => void
   onAction: (b: DayBlock) => void
   onPlanHere: (start: number) => void
+  /** État de l'agenda Google et rendez-vous sur la journée entière. */
+  calendar: { status: 'loading' | 'ok' | 'not-configured' | 'unavailable'; syncedAt: string | null; names: string[] }
+  allDay: { id: string; title: string; note: string | null }[]
 }
 
 const CANDLES = (() => {
@@ -63,7 +66,7 @@ export default function DayCard(p: Props) {
     const tag = cur ? 'EN COURS' : missed ? 'PAS FAIT' : b.top ? 'TOP 3' : b.meet ? 'GOOGLE' : b.whoop && done ? 'WHOOP' : ''
     const tagC = cur || b.top ? 'var(--pv-gold-light)' : missed ? 'var(--pv-warn-light)' : b.whoop ? 'var(--color-cat-corps)' : 'var(--color-cat-business)'
     const tagBg = cur || b.top ? 'rgba(var(--pv-gold-rgb), 0.12)' : missed ? 'rgba(var(--color-warn-rgb), 0.12)' : b.whoop ? 'rgba(var(--color-cat-corps-rgb), 0.12)' : 'rgba(var(--color-cat-business-rgb), 0.1)'
-    const hasAct = !p.compact && !isPast && !!(b.meet || b.session || b.slot !== undefined)
+    const hasAct = !p.compact && !isPast && !!((b.meet && b.link) || b.session || b.slot !== undefined)
     const icon = b.icon || CAT[b.cat].icon
     return (
       <div key={b.id} className={s.blockRow} style={{ opacity: isPast && !missed ? 0.55 : 1 }}>
@@ -125,12 +128,29 @@ export default function DayCard(p: Props) {
           <h2 id="pv-day" className={s.h2}>{p.dateTxt}</h2>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <span className={s.pill}><Icon name="calendar" size={14} stroke="var(--color-cat-business)" />Google Agenda · synchro {hm(now - 2)}<DemoBadge /></span>
+          <span className={s.pill} role="status" title={p.calendar.names.length ? p.calendar.names.join(' · ') : undefined}>
+            <Icon name="calendar" size={14} stroke={p.calendar.status === 'ok' ? 'var(--color-cat-business)' : 'var(--pv-muted)'} />
+            {p.calendar.status === 'not-configured' ? 'Agenda non connecté'
+              : p.calendar.status === 'unavailable' ? `Agenda indisponible pour l’instant${p.calendar.syncedAt ? ` · lu à ${p.calendar.syncedAt}` : ''}`
+                : p.calendar.status === 'loading' ? 'Google Agenda…'
+                  : `Google Agenda · synchro ${p.calendar.syncedAt ?? ''}`.trim()}
+          </span>
           <button type="button" className={s.chip} style={{ padding: '0 14px' }} onClick={() => setShowPast(v => !v)} aria-pressed={showPast}>
             {showPast ? 'Masquer le passé' : 'Toute la journée'}
           </button>
         </div>
       </div>
+
+      {p.allDay.length > 0 && (
+        <ul aria-label="Toute la journée" style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {p.allDay.map(a => (
+            <li key={a.id} className={s.pill} style={{ height: 'auto', minHeight: 30, padding: '4px 12px', maxWidth: '100%' }}>
+              <span className={s.mono} style={{ flex: '0 0 auto', fontSize: 10, letterSpacing: '0.12em', color: 'var(--color-cat-business)' }}>JOURNÉE</span>
+              <span style={{ minWidth: 0, overflowWrap: 'anywhere', color: 'var(--pv-text-2)' }}>{a.title}{a.note ? <span style={{ color: 'var(--pv-muted)' }}> · {a.note}</span> : null}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div className={s.mono} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 10, letterSpacing: '0.12em', color: 'var(--pv-muted)' }}>

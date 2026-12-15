@@ -17,7 +17,7 @@ import { recoveryZone, heartAlert, nextThreshold, type HeartSample } from '@/lib
 import type { BreathKind } from '@/lib/productivity/breath'
 import type { DiffusionState } from '@/lib/productivity/score'
 import {
-  DEMO_EVENTS, DEMO_SPORT, DEMO_RECOVERY, DEMO_ZONE_METRICS, DEMO_CONNECT_MS, DEMO_STRESS, demoHeartRate,
+  DAY_ROUTINE_BLOCKS, DEMO_SPORT, DEMO_RECOVERY, DEMO_ZONE_METRICS, DEMO_CONNECT_MS, DEMO_STRESS, demoHeartRate,
 } from '@/lib/productivity/demo'
 import {
   dayKeyAt, dayDiff, shiftDay, parseDayKey, mondayOf, tasksOfDay, upcomingTasks, postStates, slotState, pastWeekBars, pastScoresNewestFirst,
@@ -41,6 +41,8 @@ import TradingCard from './TradingCard'
 import FocusOverlay from './FocusOverlay'
 import ClosingSheet from './ClosingSheet'
 import Reveal from '@/components/ui/Reveal'
+import { eventsOfDay } from '@/lib/productivity/calendar'
+import { useCalendar } from './useCalendar'
 import { Icon, CAT } from './parts'
 import s from './productivity.module.css'
 
@@ -49,8 +51,9 @@ import s from './productivity.module.css'
  * Tâches, rituel, diffusion, messages, clôture et réglages sont enregistrés
  * dans Supabase (lib/productivity/sync.ts) : l'écran change tout de suite,
  * l'écriture part en arrière-plan et s'annule si elle échoue.
+ * Rendez-vous : Google Agenda en lecture seule (/api/admin/calendar).
  * Restent en démo (lib/productivity/demo.ts, carte marquée « Démo ») :
- * Google Agenda, WHOOP, le trading du jour, les prospects et le cap du mois.
+ * WHOOP, le trading du jour, les prospects et le cap du mois.
  */
 
 const COMPACT_QUERY = '(max-width: 640px)'
@@ -87,6 +90,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const [mounted, setMounted] = useState(false)
 
   const [supabase] = useState(() => createClient())
+  const calendar = useCalendar()
   const [data, setData] = useState<ProdData | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [saveErr, setSaveErr] = useState(false)
@@ -285,6 +289,10 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     setBreathOverride(null)
     if (b !== S.breath) saveSet({ breath: b })
   }
+  const minutesOf = (d: Date) => {
+    const q = zonedParts(d, tz)
+    return q.h * 60 + q.mi
+  }
   const hmAt = (iso: string) => {
     const q = zonedParts(new Date(iso), tz)
     return hm(q.h * 60 + q.mi)
@@ -369,7 +377,21 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     BL.push({ id: 'session', cat: 'trading', icon: 'session', title: 'Session US · NQ / YM', note: hrOn && inSession ? `live Discord · FC ${hr} bpm` : 'live Discord', s: OPEN, e: SEND, session: true })
     BL.push({ id: 'journal', cat: 'trading', icon: 'journal', title: 'Journal : noter la session', note: 'dashboard trading', s: SEND + 10, e: SEND + 25, ritual: 'journal' })
   }
-  for (const ev of DEMO_EVENTS) BL.push({ ...ev })
+  for (const ev of DAY_ROUTINE_BLOCKS) BL.push({ ...ev })
+  // Google Agenda : rendez-vous d'aujourd'hui (et de demain pour la clôture), dans le fuseau de la page.
+  const calNames = calendar.calendars.map(c => c.name ?? 'Google Agenda')
+  const multiCal = calendar.calendars.length > 1
+  const calToday = eventsOfDay(calendar.events, todayK, tz)
+  const calTomorrow = eventsOfDay(calendar.events, shiftDay(todayK, 1), tz)
+  for (const ev of calToday.timed) {
+    const note = [
+      multiCal ? calNames[ev.cal] : null,
+      ev.link ? 'visio' : null,
+      ev.clipped ? (ev.s === 0 ? 'depuis la veille' : 'jusqu’au lendemain') : null,
+    ].filter(Boolean).join(' · ')
+    BL.push({ id: `g${ev.id}`, cat: 'business', icon: ev.link ? 'video' : 'calendar', title: ev.title, note: note || undefined, s: ev.s, e: ev.e, meet: true, link: ev.link })
+  }
+  const allDayToday = calToday.allDay.map(a => ({ id: a.id, title: a.title, note: multiCal ? calNames[a.cal] : null }))
   for (const t of todayTasks) {
     if (t.at != null) BL.push({ id: `k${t.id}`, cat: t.cat, icon: CAT[t.cat].icon, title: t.short ?? t.title, note: t.top ? 'Top 3' : 'tâche', s: t.at, e: t.at + (t.d ?? 30), taskId: t.id, top: !!t.top })
   }
@@ -488,7 +510,15 @@ export default function Productivity({ firstName, onNavigate }: Props) {
       primary: { label: 'Clôturer la journée', icon: 'moon', run: () => setClosing(closed ? 'done' : 'form') },
     }
     else if (b.slot !== undefined) h = { title: 'Créneau messages', desc: 'WhatsApp, SMS et DM : vide tout, puis coupe les notifications jusqu’au prochain créneau.', primary: { label: 'Commencer le créneau', icon: 'inbox', run: () => showToast('hero', 'Coche chaque canal quand il est à zéro.') } }
-    else if (b.meet) h = { title: b.title, desc: `Rendez-vous Google Agenda, de ${hm(b.s)} à ${hm(b.e)}.`, primary: { label: 'Rejoindre la visio', icon: 'video', run: () => showToast('hero', 'Ouverture de Google Meet…') } }
+    else if (b.meet) {
+      const link = b.link
+      h = {
+        title: b.title, desc: `Rendez-vous Google Agenda, de ${hm(b.s)} à ${hm(b.e)}.`,
+        primary: link
+          ? { label: 'Rejoindre la visio', icon: 'video', run: () => openLink(link) }
+          : { label: 'Ouvrir Google Agenda', icon: 'ext', run: () => openLink(GOOGLE_CALENDAR_DAY) },
+      }
+    }
     else if (b.taskId) {
       const id = b.taskId
       h = { title: tById.get(id)?.title ?? b.title, desc: `${b.top ? 'Une de tes 3 priorités du jour, ' : 'Tâche '}planifiée à ${hm(b.s)}.`, primary: { label: 'C’est fait', icon: 'check', run: () => markTask(id, true) } }
@@ -538,11 +568,12 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const greet = firstName
     ? (p.h < 12 ? `Bonjour ${firstName}.` : p.h < 18 ? `Bon après-midi, ${firstName}.` : `Bonsoir ${firstName}.`)
     : (p.h < 12 ? 'Bonjour.' : p.h < 18 ? 'Bon après-midi.' : 'Bonsoir.')
-  const googleN = BL.filter(b => b.meet).length
+  const googleN = BL.filter(b => b.meet).length + allDayToday.length
   const nTop = todayTasks.filter(t => t.top).length
   const tasksTxt = todayTasks.length === 0 ? 'aucune tâche'
     : `${todayTasks.length} ${todayTasks.length > 1 ? 'tâches' : 'tâche'}${nTop ? ` dont ${nTop} ${nTop > 1 ? 'prioritaires' : 'prioritaire'}` : ''}`
-  const summary = `${googleN} rendez-vous · ${tasksTxt} · ${trading ? `ouverture US à ${hm(OPEN)}${early ? `, clôture anticipée à ${hm(MCLOSE)}` : ''}` : holiday ? `marché US fermé (${holiday}), ouverture ${nextOpenAt}` : `marché fermé, ouverture ${nextOpenAt}`}`
+  const meetTxt = calendar.status === 'ok' || calendar.fetchedAt ? `${googleN || 'aucun'} rendez-vous · ` : ''
+  const summary = `${meetTxt}${tasksTxt} · ${trading ? `ouverture US à ${hm(OPEN)}${early ? `, clôture anticipée à ${hm(MCLOSE)}` : ''}` : holiday ? `marché US fermé (${holiday}), ouverture ${nextOpenAt}` : `marché fermé, ouverture ${nextOpenAt}`}`
   const pulseOn = p.s % 2 === 1
 
   // ─── Ajout rapide ─────────────────────────────────────────────────
@@ -661,6 +692,12 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   // Ligne « Ensuite » du mode focus : le prochain bloc à venir, jamais une heure passée.
   const focusNext = nextUpcomingBlock(BL, nowMin, isDone, b =>
     !!b.passive || !!(b.ritual && skip[b.ritual]) || (focus?.kind === 'ritual' && b.ritual === 'med'))
+  const tomorrowN = calTomorrow.timed.length + calTomorrow.allDay.length
+  const firstTomorrow = calTomorrow.timed.find(e => e.s > 0)
+  // Rendez-vous du lendemain seulement si la ligne parle bien de demain (pas du lundi suivant un vendredi).
+  const tomorrowMeetTxt = nextIsTomorrow && (calendar.status === 'ok' || calendar.fetchedAt)
+    ? ` · ${tomorrowN ? `${tomorrowN} rendez-vous${firstTomorrow ? `, le premier à ${hm(firstTomorrow.s)}` : ''}` : 'aucun rendez-vous'}`
+    : ''
   const tomorrowRitual = placeRitual([nextMt.open], dur, DEMO_SPORT.start).sessions[0]
 
   return (
@@ -728,7 +765,12 @@ export default function Productivity({ firstName, onNavigate }: Props) {
               if (b.ritual) setRit(b.ritual, !done)
               else if (b.taskId) markTask(b.taskId, !done)
             }}
-            onAction={b => showToast('tl', b.meet ? 'Ouverture de Google Meet…' : b.session ? 'Ouverture du live Discord…' : 'Ton créneau messages est dans la carte Messages, plus bas.')}
+            onAction={b => {
+              if (b.meet && b.link) openLink(b.link)
+              else showToast('tl', b.session ? 'Ouverture du live Discord…' : 'Ton créneau messages est dans la carte Messages, plus bas.')
+            }}
+            calendar={{ status: calendar.status, syncedAt: calendar.fetchedAt ? hm(minutesOf(calendar.fetchedAt)) : null, names: calNames }}
+            allDay={allDayToday}
             onPlanHere={planHere}
           />
           <div className={s.col} style={{ flex: '1 1 380px' }}>
@@ -828,7 +870,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
           openTasks={todayTasks.filter(t => !t.done)}
           average={pastAvg}
           initial={{ energy: dayRow?.energy ?? 0, victory: dayRow?.victory ?? '' }}
-          tomorrowText={`Padel ${hm(DEMO_SPORT.start)} · méditation ${hm(tomorrowRitual.med.s)} · ouverture US ${hm(nextMt.open)} · 2 rendez-vous`}
+          tomorrowText={`Padel ${hm(DEMO_SPORT.start)} · méditation ${hm(tomorrowRitual.med.s)} · ouverture US ${hm(nextMt.open)}${tomorrowMeetTxt}`}
           tomorrowLabel={nextIsTomorrow ? 'Demain' : capitalizeFirst(nextOpenLabel)}
           closed={closed}
           onCloseDay={closeDay}
@@ -840,6 +882,12 @@ export default function Productivity({ firstName, onNavigate }: Props) {
       {saveErr && <p role="status" className={s.saveErr}>{SAVE_ERROR}</p>}
     </>
   )
+}
+
+const GOOGLE_CALENDAR_DAY = 'https://calendar.google.com/calendar/r/day'
+
+function openLink(url: string) {
+  window.open(url, '_blank', 'noopener,noreferrer')
 }
 
 function lowerFirst(x: string) {
