@@ -10,7 +10,7 @@ import {
   ResponsiveContainer,
 } from 'recharts'
 import Card from '@/components/ui/Card'
-import { atpScore, type AtpTone } from '@/lib/session-stats'
+import { atpScore, atpScoreDisplay, type AtpTone } from '@/lib/session-stats'
 import type { TradingSession, PreMarketRoutine } from '@/lib/types'
 import { prefersReducedMotion } from '@/lib/motion'
 
@@ -176,8 +176,10 @@ function Body({
   result: ReturnType<typeof atpScore>
   radarData: RadarDatum[]
 }) {
-  const color = TONE_COLOR[result.tone]
-  const rgb = TONE_RGB[result.tone]
+  // Moins de 5 axes notés : mention « Provisoire », chiffre et radar en ton neutre.
+  const display = atpScoreDisplay(result)
+  const color = TONE_COLOR[display.tone]
+  const rgb = TONE_RGB[display.tone]
   const pendingAxes = result.axes.filter(a => a.score == null)
   const pendingByAxis = new Set(radarData.filter(d => d.pending).map(d => d.axis))
 
@@ -207,7 +209,7 @@ function Body({
           fontSize: 15, fontWeight: 700, color,
           marginTop: 4,
         }}>
-          {result.label}
+          {display.label}
         </div>
         {pendingAxes.length > 0 && (
           <div style={{ fontSize: 10, color: 'var(--color-text-3)', marginTop: 2, lineHeight: 1.45 }}>

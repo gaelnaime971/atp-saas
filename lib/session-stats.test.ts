@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { atpScore, riskScoreFromRatio } from './session-stats'
+import { atpScore, atpScoreDisplay, riskScoreFromRatio } from './session-stats'
 import type { TradingSession } from './types'
 
 /**
@@ -145,5 +145,34 @@ describe('ATP Score — axes en attente (les 7 axes)', () => {
     expect(r.axes.map(a => a.key)).toEqual(['winrate', 'pf', 'plan', 'consistency', 'rr', 'risk', 'prep'])
     expect(r.axes.find(a => a.key === 'risk')!.label).toBe('Gestion risque')
     expect(r.axes.find(a => a.key === 'prep')!.label).toBe('Préparation')
+  })
+})
+
+describe('ATP Score — mention « Provisoire » sous 5 axes notés', () => {
+  const s = (pnl: number, day: string, setup: string | null = null) => session(pnl, day, setup)
+  // Win Rate, PF, Régularité notés ; + Risque avec 3 pertes ; + Plan avec plan_score.
+  const base = [s(300, '2026-11-02'), s(-100, '2026-11-03'), s(200, '2026-11-04'), s(-100, '2026-11-05')]
+  const withRisk = [...base, s(-120, '2026-11-06'), s(400, '2026-11-09')]
+  const planSetup = JSON.stringify({ plan_score: 8 })
+  const withPlan = withRisk.map(x => ({ ...x, setup: planSetup }))
+
+  it('4 axes notés → Provisoire, ton neutre', () => {
+    const r = atpScore(withRisk)
+    expect(r.validCount).toBe(4)
+    expect(atpScoreDisplay(r)).toEqual({ label: 'Provisoire', tone: 'neutral', provisional: true })
+    expect(r.score).not.toBeNull() // le score reste calculé
+  })
+
+  it('5 axes notés → mention normale', () => {
+    const r = atpScore(withPlan)
+    expect(r.validCount).toBe(5)
+    const d = atpScoreDisplay(r)
+    expect(d.provisional).toBe(false)
+    expect(d.label).toBe(r.label)
+    expect(d.tone).toBe(r.tone)
+  })
+
+  it('3 axes notés → Provisoire', () => {
+    expect(atpScoreDisplay(atpScore(base)).label).toBe('Provisoire')
   })
 })

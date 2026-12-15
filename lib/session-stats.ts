@@ -266,3 +266,17 @@ export function atpScore(
 
   return { score: globalScore, label, tone, axes, validCount: valid.length }
 }
+
+// ─── Affichage de la carte : mention « Provisoire » ───────────────
+
+/** En dessous de ce nombre d'axes notés, la mention de la carte est « Provisoire ». */
+export const ATP_MIN_AXES_FINAL = 5
+
+/**
+ * Mention et ton affichés par la carte ATP Score. Moins de 5 axes notés :
+ * « Provisoire » en ton neutre (ni vert ni or). Le score lui-même ne change pas.
+ */
+export function atpScoreDisplay(r: Pick<AtpScore, 'label' | 'tone' | 'validCount'>): { label: string; tone: AtpTone; provisional: boolean } {
+  if (r.validCount < ATP_MIN_AXES_FINAL) return { label: 'Provisoire', tone: 'neutral', provisional: true }
+  return { label: r.label, tone: r.tone, provisional: false }
+}
