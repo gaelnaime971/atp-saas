@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   PolarAngleAxis,
   PolarGrid,
@@ -169,6 +169,28 @@ function EmptyBody({ validCount }: { validCount: number }) {
   )
 }
 
+/**
+ * Carte étroite (mobile, iPhone SE / mini à 375 px, colonne 1/3 du dashboard) :
+ * en dessous de cette largeur, le radar passe sous le score, en pleine largeur.
+ */
+const STACK_BELOW = 480
+/** Marges autour du radar empilé : de quoi loger « Préparation » et « en attente » entiers. */
+const STACKED_MARGIN = { top: 22, right: 66, bottom: 30, left: 66 }
+
+/** Largeur d'un élément, suivie avec ResizeObserver (0 avant la 1re mesure). */
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, width] as const
+}
+
 function Body({
   result,
   radarData,
@@ -182,11 +204,13 @@ function Body({
   const rgb = TONE_RGB[display.tone]
   const pendingAxes = result.axes.filter(a => a.score == null)
   const pendingByAxis = new Set(radarData.filter(d => d.pending).map(d => d.axis))
+  const [wrapRef, width] = useWidth<HTMLDivElement>()
+  const stacked = width > 0 && width < STACK_BELOW
 
   return (
-    <div style={{
+    <div ref={wrapRef} style={{
       flex: 1, display: 'grid',
-      gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.4fr)',
+      gridTemplateColumns: stacked ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1.4fr)',
       gap: 12, alignItems: 'center', minHeight: 0,
     }}>
       {/* Colonne gauche : score + label */}
@@ -224,9 +248,9 @@ function Body({
       </div>
 
       {/* Colonne droite : radar hexagonal */}
-      <div style={{ height: 180, minWidth: 0 }}>
+      <div style={{ height: stacked ? 250 : 180, minWidth: 0 }}>
         <ResponsiveContainer width="100%" height="100%">
-          <RadarChart data={radarData} margin={{ top: 8, right: 12, bottom: 8, left: 12 }}>
+          <RadarChart data={radarData} margin={stacked ? STACKED_MARGIN : { top: 8, right: 12, bottom: 8, left: 12 }}>
             <PolarGrid stroke="var(--color-border-subtle)" />
             <PolarAngleAxis
               dataKey="axis"
