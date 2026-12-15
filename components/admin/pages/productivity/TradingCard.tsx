@@ -3,7 +3,7 @@
 import type { RecoveryZone } from '@/lib/productivity/body'
 import { DEMO_INSTRUMENTS, DEMO_SESSION_RESULT, DEMO_SESSION_HEART, DEMO_WEEK_PNL } from '@/lib/productivity/demo'
 import { hm, human, groupDigits } from '@/lib/productivity/format'
-import { CardFrame, Icon } from './parts'
+import { CardFrame, DemoBadge, Icon } from './parts'
 import s from './productivity.module.css'
 
 interface Props {
@@ -61,7 +61,7 @@ export default function TradingCard(p: Props) {
     <CardFrame delay={640} flex="1 1 300px" id="pv-trade" style={{ gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
         <div className={s.cardTitle}>
-          <span className={s.label}>TRADING DU JOUR</span>
+          <span className={s.label}>TRADING DU JOUR<DemoBadge /></span>
           <h2 id="pv-trade" className={s.h2}>{DEMO_INSTRUMENTS}</h2>
         </div>
         <button type="button" className={s.linkBtn} onClick={p.onOpenTrading} style={{ gap: 6 }}>Dashboard trading<Icon name="ext" size={12} /></button>

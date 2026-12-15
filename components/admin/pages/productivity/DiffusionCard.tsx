@@ -1,18 +1,20 @@
 'use client'
 
 import type { DiffusionState } from '@/lib/productivity/score'
-import { DEMO_CHANNELS, DEMO_DIFF_LINKS, DEMO_PROGRAMMED_AT, type DemoChannel } from '@/lib/productivity/demo'
+import { DEMO_CHANNELS, DEMO_DIFF_LINKS, type DemoChannel } from '@/lib/productivity/demo'
 import { CardFrame, Icon, Toast } from './parts'
 import s from './productivity.module.css'
 
 type K = DemoChannel['k']
 
 const LAB: Record<DiffusionState, string> = {
-  todo: 'À faire', later: 'Après le live', ready: 'Prêt à publier', prog: `Programmé ${DEMO_PROGRAMMED_AT}`, pub: 'Publié',
+  todo: 'À faire', later: 'Après le live', ready: 'Prêt à publier', prog: 'Programmé', pub: 'Publié',
 }
 
 interface Props {
   weekIdx: number // lundi = 0
+  /** Publié ou non, chaque jour passé de la semaine (lundi → hier). */
+  pastPub: Record<K, boolean[]>
   diff: Record<K, DiffusionState>
   pubAt: Partial<Record<K, string>>
   sessionDone: boolean
@@ -49,8 +51,8 @@ export default function DiffusionCard(p: Props) {
               : st === 'ready' ? { bg: 'transparent', bd: 'rgba(var(--pv-gold-rgb), 0.55)', fg: 'var(--pv-gold-light)' }
                 : { bg: 'transparent', bd: 'var(--pv-line-3)', fg: st === 'later' ? 'var(--pv-soft)' : 'var(--pv-text-2)' }
           const dots = [
-            // Lundi → dimanche : jours passés (démo), aujourd'hui, jours à venir.
-            ...Array.from({ length: Math.min(p.weekIdx, 6) }, (_, i) => c.week[i % c.week.length]).map(v => ({ bg: v ? 'var(--pv-gold)' : 'transparent', bd: v ? 'var(--pv-gold)' : 'var(--pv-dim)' })),
+            // Lundi → dimanche : jours passés (enregistrés), aujourd'hui, jours à venir.
+            ...Array.from({ length: Math.min(p.weekIdx, 6) }, (_, i) => !!p.pastPub[c.k][i]).map(v => ({ bg: v ? 'var(--pv-gold)' : 'transparent', bd: v ? 'var(--pv-gold)' : 'var(--pv-dim)' })),
             { bg: st === 'pub' ? 'var(--pv-gold)' : 'transparent', bd: 'var(--pv-gold-light)' },
             ...Array.from({ length: 6 - Math.min(p.weekIdx, 6) }, () => ({ bg: 'transparent', bd: '#232328' })),
           ]

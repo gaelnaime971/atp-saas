@@ -9,6 +9,8 @@ export interface Task extends DemoTask {
   done: boolean
   day: number
   prio: 0 | 1 | 2
+  /** Prévue un jour passé, pas faite : revient aujourd'hui, « reportée ». */
+  carried?: boolean
 }
 
 /** Un bloc de la frise « Ma journée ». Heures en minutes dans la journée. */

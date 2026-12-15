@@ -2,7 +2,7 @@
 
 import { DEMO_INBOXES, DEMO_SLOTS, DEMO_FOLLOW_UPS, type DemoInbox } from '@/lib/productivity/demo'
 import { hm, human } from '@/lib/productivity/format'
-import { CardFrame, Icon, Toast } from './parts'
+import { CardFrame, DemoBadge, Icon, Toast } from './parts'
 import s from './productivity.module.css'
 
 type K = DemoInbox['k']
@@ -77,7 +77,7 @@ export default function MessagesCard(p: Props) {
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 12px', padding: '12px 14px', borderRadius: 14, background: 'rgba(var(--color-cat-business-rgb), 0.06)', border: '1px solid rgba(var(--color-cat-business-rgb), 0.22)' }}>
         <Icon name="users" size={18} stroke="var(--color-cat-business)" />
         <div style={{ flex: '1 1 150px', minWidth: 0 }}>
-          <p style={{ margin: 0, fontSize: 14, fontWeight: 500 }}>Relances prospects</p>
+          <p style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500 }}>Relances prospects<DemoBadge /></p>
           <p style={{ margin: 0, fontSize: 12, color: 'var(--pv-soft)' }}>{DEMO_FOLLOW_UPS} à relancer aujourd’hui, depuis ton pipeline</p>
         </div>
         <button type="button" className={s.linkBtn} onClick={p.onPipeline}

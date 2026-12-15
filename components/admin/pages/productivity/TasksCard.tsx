@@ -78,6 +78,7 @@ export default function TasksCard({ inputRef, ...p }: Props) {
               <span aria-hidden="true" className={s.dot} style={{ width: 7, height: 7, background: catColor(t.cat) }} />{CAT[t.cat].label}
             </span>
             <span className={s.mono} style={{ fontSize: 11.5 }}>{when}</span>
+            {t.carried && <span style={{ color: 'var(--pv-text-2)' }}>reportée</span>}
             {t.prio > 0 && <span style={{ color: 'var(--pv-warn-light)' }}>{t.prio > 1 ? 'Urgent' : 'Important'}</span>}
             {t.rec && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Icon name="repeat" size={12} />{t.rec}</span>}
           </p>
@@ -99,11 +100,11 @@ export default function TasksCard({ inputRef, ...p }: Props) {
 
   let list: React.ReactNode[] = []
   if (p.tab === 'jour') {
+    const top = today.filter(t => t.top)
+    const rest = today.filter(t => !t.top)
     list = [
-      head('TOP 3 · COMPTE DOUBLE', 'star', 'var(--pv-gold-light)', 0),
-      ...today.filter(t => t.top).map(item),
-      head('LE RESTE', 'dot', 'var(--pv-muted)', 16),
-      ...today.filter(t => !t.top).map(item),
+      ...(top.length ? [head('TOP 3 · COMPTE DOUBLE', 'star', 'var(--pv-gold-light)', 0), ...top.map(item)] : []),
+      ...(rest.length ? [head(top.length ? 'LE RESTE' : 'AUJOURD’HUI', 'dot', 'var(--pv-muted)', top.length ? 16 : 0), ...rest.map(item)] : []),
     ]
   } else if (p.tab === 'avenir') list = later.map(item)
   else list = doneToday.map(item)
@@ -176,11 +177,13 @@ export default function TasksCard({ inputRef, ...p }: Props) {
 
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         {list}
-        {((p.tab === 'avenir' && later.length === 0) || (p.tab === 'faites' && doneToday.length === 0)) && (
+        {((p.tab === 'jour' && today.length === 0) || (p.tab === 'avenir' && later.length === 0) || (p.tab === 'faites' && doneToday.length === 0)) && (
           <p style={{ margin: 0, padding: '18px 0 8px', fontSize: 13.5, lineHeight: 1.55, color: 'var(--pv-muted)' }}>
-            {p.tab === 'avenir'
-              ? 'Rien de prévu pour l’instant. Écris « demain » ou « vendredi » dans une tâche pour la planifier.'
-              : 'Aucune tâche faite pour l’instant. La première est souvent la plus dure.'}
+            {p.tab === 'jour'
+              ? 'Aucune tâche pour aujourd’hui.'
+              : p.tab === 'avenir'
+                ? 'Rien de prévu pour l’instant. Écris « demain » ou « vendredi » dans une tâche pour la planifier.'
+                : 'Aucune tâche faite pour l’instant.'}
           </p>
         )}
       </div>

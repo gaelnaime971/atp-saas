@@ -5,9 +5,10 @@ import AnimatedNumber from '@/components/ui/AnimatedNumber'
 import type { ScoreTierKey } from '@/lib/productivity/score'
 import { capProgress, daysInMonth } from '@/lib/productivity/score'
 import { DAY_LETTERS, MONTHS_FR, groupDigits } from '@/lib/productivity/format'
-import { DEMO_AVERAGE, DEMO_CAP } from '@/lib/productivity/demo'
+import { DEMO_CAP } from '@/lib/productivity/demo'
+import type { WeekBar } from '@/lib/productivity/store'
 import type { CalendarDay } from '@/lib/productivity/time'
-import { CardFrame, Icon } from './parts'
+import { CardFrame, DemoBadge, Icon } from './parts'
 import s from './productivity.module.css'
 
 /** Teintes des 4 piliers (or, du plus franc au plus clair, puis bronze). */
@@ -29,12 +30,15 @@ interface Props {
   counts: { rituals: number; ritualsTotal: number; tasksDone: number; tasksTotal: number; published: number; slots: number }
   /** lundi = 0 */
   weekIdx: number
-  pastScores: (number | null)[]
+  /** Jours passés de la semaine, lundi → hier. */
+  pastBars: WeekBar[]
+  /** Moyenne de la semaine (aujourd'hui compris). */
+  weekAvg: number | null
   streak: number
   today: CalendarDay
 }
 
-export default function ScoreCard({ score, tier, pillars, mounted, counts, weekIdx, pastScores, streak, today }: Props) {
+export default function ScoreCard({ score, tier, pillars, mounted, counts, weekIdx, pastBars, weekAvg, streak, today }: Props) {
   const [help, setHelp] = useState(false)
   const ts = TIER_STYLE[tier.key]
   const Cq = 2 * Math.PI * 64
@@ -60,7 +64,7 @@ export default function ScoreCard({ score, tier, pillars, mounted, counts, weekI
       </div>
       {help && (
         <p className={s.helpBox}>
-          Moyenne de 4 piliers : tes rituels, tes tâches (le Top 3 compte double), ta diffusion (un post programmé compte pour moitié) et tes créneaux messages. 80 et plus : journée alpha.
+          Moyenne de 4 piliers : tes rituels, tes tâches (le Top 3 compte double), ta diffusion (un post programmé compte pour moitié) et tes créneaux messages. 80 et plus : journée alpha. Dans la semaine, une barre pleine est un score figé à la clôture ; une barre plus claire, un score recalculé pour un jour pas clôturé.
         </p>
       )}
 
@@ -109,7 +113,7 @@ export default function ScoreCard({ score, tier, pillars, mounted, counts, weekI
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '6px 10px' }}>
-          <span className={s.label}>CETTE SEMAINE · MOYENNE {DEMO_AVERAGE}</span>
+          <span className={s.label}>CETTE SEMAINE{weekAvg != null ? ` · MOYENNE ${weekAvg}` : ''}</span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--pv-gold-light)' }}>
             <Icon name="flame" size={14} stroke="var(--pv-gold-light)" />Série : {streak} {streak > 1 ? 'jours' : 'jour'} à 70 et plus
           </span>
@@ -117,15 +121,18 @@ export default function ScoreCard({ score, tier, pillars, mounted, counts, weekI
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 8, height: 66 }}>
           {DAY_LETTERS.map((d, i) => {
             const isToday = i === weekIdx
-            const v = isToday ? score : i < weekIdx ? pastScores[i] ?? null : null
+            const bar = i < weekIdx ? pastBars[i] : undefined
+            const v = isToday ? score : bar?.value ?? null
             const has = v != null
+            // Jour passé pas clôturé : score recalculé, plus clair.
+            const pastBg = bar?.frozen ? 'rgba(var(--pv-gold-rgb), 0.55)' : 'rgba(var(--pv-gold-rgb), 0.22)'
             return (
               <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
                 <span
                   aria-hidden="true" className={s.weekBar}
                   style={{
                     height: has ? Math.max(6, Math.round(((mounted ? v : 0) / 100) * 46)) : 10,
-                    background: isToday ? (score >= 80 ? 'var(--pv-gold)' : 'rgba(var(--pv-gold-rgb), 0.32)') : has ? 'rgba(var(--pv-gold-rgb), 0.55)' : 'transparent',
+                    background: isToday ? (score >= 80 ? 'var(--pv-gold)' : 'rgba(var(--pv-gold-rgb), 0.32)') : has ? pastBg : 'transparent',
                     border: `1px solid ${isToday ? 'var(--pv-gold-light)' : has ? 'transparent' : 'var(--pv-line-2)'}`,
                   }}
                 />
@@ -138,7 +145,7 @@ export default function ScoreCard({ score, tier, pillars, mounted, counts, weekI
 
       <div className={s.inset} style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '14px 16px', borderRadius: 14 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '6px 10px' }}>
-          <span className={s.label}><Icon name="target" size={14} stroke="var(--pv-gold)" />CAP DE {MONTHS_FR[today.m - 1].toUpperCase()}</span>
+          <span className={s.label}><Icon name="target" size={14} stroke="var(--pv-gold)" />CAP DE {MONTHS_FR[today.m - 1].toUpperCase()}<DemoBadge /></span>
           <span className={s.mono} style={{ fontSize: 13, color: 'var(--pv-soft)' }}>
             <span style={{ color: 'var(--pv-text)' }}>{groupDigits(DEMO_CAP.current)} {DEMO_CAP.unit}</span> / {groupDigits(DEMO_CAP.target)} {DEMO_CAP.unit}
           </span>

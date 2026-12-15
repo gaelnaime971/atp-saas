@@ -142,7 +142,7 @@ export default function BodyCard(p: Props) {
       </div>
       <p className={s.note}>
         <Icon name="spark" size={14} stroke="var(--pv-gold)" style={{ flex: '0 0 auto', marginTop: 2 }} />
-        Récupération à 33 % ou moins : ton check-in passe tout seul en prudence, risque divisé par 2. Ta séance de padel enregistrée par WHOOP coche l’étape Sport du rituel.
+        Récupération à 33 % ou moins : ton check-in passe tout seul en prudence, risque divisé par 2.
       </p>
     </CardFrame>
   )

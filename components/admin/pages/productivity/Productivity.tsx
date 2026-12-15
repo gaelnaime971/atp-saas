@@ -1,24 +1,33 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createClient } from '@/lib/supabase/client'
 import type { AdminPage } from '@/lib/nav/admin-nav'
 import {
   HOME_TZ, PARIS_TZ, MARKET_TZ, zonedParts, usMarketTimes, isTradingDay, isWeekday, nextTradingDay, addDays, weekdayOf, zonedToInstant, dayKey,
 } from '@/lib/productivity/time'
 import { usHoliday } from '@/lib/productivity/us-market-calendar'
 import { pickFocusKind, type FocusKind } from '@/lib/productivity/focus'
-import { hm, clock, human, dateLabel, DAYS_FR } from '@/lib/productivity/format'
+import { hm, clock, human, dateLabel, DAYS_FR, MONTHS_FR, capitalize } from '@/lib/productivity/format'
 import { dayScore, scoreTier, streakAtLeast } from '@/lib/productivity/score'
-import { placeRitual, dayRitualSteps, stateByKey, DEFAULT_DURATIONS, type RitualDurations, type RitualKey } from '@/lib/productivity/ritual'
+import { placeRitual, dayRitualSteps, stateByKey, type RitualDurations, type RitualKey } from '@/lib/productivity/ritual'
 import { nextOpenBlock, nextUpcomingBlock, firstFreeSlot } from '@/lib/productivity/timeline'
 import { parseQuickAdd } from '@/lib/productivity/quick-add'
-import { recoveryZone, heartAlert, nextThreshold, DEFAULT_THRESHOLD, type HeartSample } from '@/lib/productivity/body'
+import { recoveryZone, heartAlert, nextThreshold, type HeartSample } from '@/lib/productivity/body'
 import type { BreathKind } from '@/lib/productivity/breath'
 import type { DiffusionState } from '@/lib/productivity/score'
 import {
-  DEMO_TASKS, DEMO_EVENTS, DEMO_SPORT, DEMO_RECOVERY, DEMO_ZONE_METRICS, DEMO_DIFFUSION, DEMO_CONNECT_MS,
-  DEMO_WEEK_SCORES, DEMO_STRESS, DEMO_SESSION_RESULT, demoHeartRate,
+  DEMO_EVENTS, DEMO_SPORT, DEMO_RECOVERY, DEMO_ZONE_METRICS, DEMO_CONNECT_MS, DEMO_STRESS, demoHeartRate,
 } from '@/lib/productivity/demo'
+import {
+  dayKeyAt, dayDiff, shiftDay, parseDayKey, mondayOf, tasksOfDay, upcomingTasks, postStates, slotState, pastWeekBars, pastScoresNewestFirst,
+  average, isClosed, putRow, restoreRow, sameRitual, samePost, sameSlot, sameDay, INBOX_CHANNELS, POST_CHANNELS,
+  type DayRow, type DayTask, type PostChannel, type ProdData, type RitualRow, type SettingsRow, type SlotRow, type TaskRow,
+} from '@/lib/productivity/store'
+import {
+  loadProductivity, saveRitual, savePost, saveSlot, saveDay, saveSettings, insertTask, updateTasks, doneTaskPatch,
+  type NewTask, type TaskPatch,
+} from '@/lib/productivity/sync'
 import type { DayBlock, DialModel, HeroModel, Task, ToastState, ToastWhere } from './types'
 import NowCard from './NowCard'
 import ScoreCard from './ScoreCard'
@@ -32,13 +41,16 @@ import TradingCard from './TradingCard'
 import FocusOverlay from './FocusOverlay'
 import ClosingSheet from './ClosingSheet'
 import Reveal from '@/components/ui/Reveal'
-import { Icon } from './parts'
+import { Icon, CAT } from './parts'
 import s from './productivity.module.css'
 
 /**
  * Page admin « Productivité » : le cockpit de la journée.
- * Étape 1 : interface complète, vraie heure, données de démo
- * (lib/productivity/demo.ts). Rien n'est enregistré.
+ * Tâches, rituel, diffusion, messages, clôture et réglages sont enregistrés
+ * dans Supabase (lib/productivity/sync.ts) : l'écran change tout de suite,
+ * l'écriture part en arrière-plan et s'annule si elle échoue.
+ * Restent en démo (lib/productivity/demo.ts, carte marquée « Démo ») :
+ * Google Agenda, WHOOP, le trading du jour, les prospects et le cap du mois.
  */
 
 const COMPACT_QUERY = '(max-width: 640px)'
@@ -52,7 +64,11 @@ function useCompact(): boolean {
 }
 
 const RITUAL_KEYS: RitualKey[] = ['sport', 'med', 'routine', 'journal']
-const INBOX_KEYS = ['wa', 'sms', 'ig', 'x', 'dc'] as const
+const INBOX_KEYS = INBOX_CHANNELS
+const SAVE_ERROR = 'Pas enregistré : la modification est annulée. Vérifie ta connexion.'
+const round3 = (x: number) => Math.round(x * 1000) / 1000
+type ListKey = 'tasks' | 'rituals' | 'posts' | 'slots' | 'days'
+type RowOf<K extends ListKey> = ProdData[K][number]
 const isTyping = (t: EventTarget | null) => {
   const el = t as HTMLElement | null
   if (!el) return false
@@ -70,33 +86,36 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const [now, setNow] = useState<Date | null>(null)
   const [mounted, setMounted] = useState(false)
 
-  const [rit, setRitState] = useState<Record<RitualKey, boolean>>({ sport: false, med: false, routine: false, journal: false })
-  const [skip, setSkip] = useState<Partial<Record<RitualKey, boolean>>>({})
-  const [sportUndo, setSportUndo] = useState(false)
-  const [ritAt, setRitAt] = useState<Partial<Record<RitualKey, string>>>({})
-  const [dur, setDur] = useState<RitualDurations>(DEFAULT_DURATIONS)
-  const [tasks, setTasks] = useState<Task[]>(() => DEMO_TASKS.map(t => ({ ...t, done: !!t.done, day: t.day ?? 0, prio: t.prio ?? 0 })))
-  const [diff, setDiff] = useState<Record<'ig' | 'x' | 'dc', DiffusionState>>(DEMO_DIFFUSION)
-  const [pubAt, setPubAt] = useState<Partial<Record<'ig' | 'x' | 'dc', string>>>({})
-  const [slot, setSlot] = useState(0)
-  const [zeroed, setZeroed] = useState<Partial<Record<(typeof INBOX_KEYS)[number], boolean>>>({})
-  const [noted, setNoted] = useState(false)
+  const [supabase] = useState(() => createClient())
+  const [data, setData] = useState<ProdData | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [saveErr, setSaveErr] = useState(false)
   const [hrOn, setHrOn] = useState(false)
   const [hrBusy, setHrBusy] = useState(false)
-  const [thr, setThr] = useState(DEFAULT_THRESHOLD)
   const [dismissAt, setDismissAt] = useState<number | null>(null)
   const [calmAt, setCalmAt] = useState<number | null>(null)
   const [focus, setFocus] = useState<null | { kind: FocusKind }>(null)
-  const [breath, setBreath] = useState<BreathKind>('carre')
+  // Respiration imposée par le mode « 60 s » (cohérence), sans toucher au réglage.
+  const [breathOverride, setBreathOverride] = useState<BreathKind | null>(null)
   const [closing, setClosing] = useState<null | 'form' | 'done'>(null)
-  const [closed, setClosed] = useState<null | { score: number; moved: number; at: string }>(null)
   const [toast, setToast] = useState<ToastState | null>(null)
   const [draft, setDraft] = useState('')
   const [tab, setTab] = useState<'jour' | 'avenir' | 'faites'>('jour')
   const [fresh, setFresh] = useState<string | null>(null)
   const qaRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const saveErrTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const connectTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const userId = useRef<string | null>(null)
+  /** Jour (fuseau de référence) pour lequel les données ont été lues. */
+  const loadedDay = useRef<string | null>(null)
+  /** Écritures en cours : une relecture attend qu'elles soient finies. */
+  const pending = useRef(0)
+  /** Change à chaque modification : une relecture partie avant est ignorée. */
+  const version = useRef(0)
+  const loading = useRef(false)
+  const lastLoad = useRef(0)
+  const focusCtx = useRef({ tz: HOME_TZ, medDone: false })
 
   // Vraie heure, une fois par seconde. Rien au rendu serveur (pas d'écart d'hydratation).
   useEffect(() => {
@@ -108,8 +127,53 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   }, [])
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current)
+    if (saveErrTimer.current) clearTimeout(saveErrTimer.current)
     if (connectTimer.current) clearTimeout(connectTimer.current)
   }, [])
+
+  // ─── Lecture (au chargement, au retour sur l'onglet, au changement de jour) ──
+  const load = useCallback(async () => {
+    if (loading.current || pending.current > 0) return
+    loading.current = true
+    lastLoad.current = Date.now()
+    const v = version.current
+    try {
+      const r = await loadProductivity(supabase, dayKeyAt(new Date(), HOME_TZ))
+      userId.current = r.userId
+      // Une modification faite pendant la lecture gagne : on relira plus tard.
+      if (v === version.current && pending.current === 0) {
+        loadedDay.current = dayKeyAt(new Date(), r.data.settings.home_tz)
+        setData(r.data)
+        setLoadFailed(false)
+      }
+    } catch {
+      setLoadFailed(true)
+    } finally {
+      loading.current = false
+    }
+  }, [supabase])
+
+  useEffect(() => {
+    const t = setTimeout(() => { void load() }, 0)
+    // Le téléphone et l'ordinateur écrivent dans les mêmes tables : on relit au retour sur l'onglet.
+    const wake = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastLoad.current > 2000) void load()
+    }
+    window.addEventListener('focus', wake)
+    document.addEventListener('visibilitychange', wake)
+    return () => {
+      clearTimeout(t)
+      window.removeEventListener('focus', wake)
+      document.removeEventListener('visibilitychange', wake)
+    }
+  }, [load])
+
+  // Minuit passé, page ouverte : on relit pour le nouveau jour.
+  const tzNow = data?.settings.home_tz ?? HOME_TZ
+  const dayNow = now ? dayKeyAt(now, tzNow) : null
+  useEffect(() => {
+    if (dayNow && loadedDay.current && dayNow !== loadedDay.current) void load()
+  }, [dayNow, load])
 
   const showToast = useCallback((where: ToastWhere, text: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current)
@@ -117,19 +181,36 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     toastTimer.current = setTimeout(() => setToast(null), 3200)
   }, [])
 
+  /**
+   * Écriture optimiste : l'écran a déjà changé ; si l'écriture échoue,
+   * `rollback` remet l'état d'avant et un message discret s'affiche.
+   */
+  const persist = useCallback((write: () => Promise<unknown>, rollback: () => void) => {
+    version.current++
+    pending.current++
+    Promise.resolve().then(write)
+      .catch(() => {
+        rollback()
+        if (saveErrTimer.current) clearTimeout(saveErrTimer.current)
+        setSaveErr(true)
+        saveErrTimer.current = setTimeout(() => setSaveErr(false), 5000)
+      })
+      .finally(() => { pending.current-- })
+  }, [])
+
   const overlayOpen = !!focus || !!closing
   // Sans type précisé (bouton « Mode focus », touche F), le moment décide :
   // méditation du rituel avant la session, respiration 60 s pendant, méditation libre sinon.
   const openFocus = useCallback((kind?: FocusKind) => {
     if (!now) return
-    const p = zonedParts(now, HOME_TZ)
+    const p = zonedParts(now, focusCtx.current.tz)
     const day = { y: p.y, m: p.m, d: p.d }
-    const mt = usMarketTimes(day)
-    const k = kind ?? pickFocusKind({ trading: isTradingDay(day), nowMin: p.h * 60 + p.mi + p.s / 60, open: mt.open, sessionEnd: mt.sessionEnd, medDone: rit.med })
+    const mt = usMarketTimes(day, focusCtx.current.tz)
+    const k = kind ?? pickFocusKind({ trading: isTradingDay(day), nowMin: p.h * 60 + p.mi + p.s / 60, open: mt.open, sessionEnd: mt.sessionEnd, medDone: focusCtx.current.medDone })
     setCalmAt(p.h * 3600 + p.mi * 60 + p.s)
-    if (k === 'quick') setBreath('coherence')
+    setBreathOverride(k === 'quick' ? 'coherence' : null)
     setFocus({ kind: k })
-  }, [now, rit.med])
+  }, [now])
 
   // Raccourcis : N = ajout rapide, F = mode focus. Jamais pendant une saisie.
   useEffect(() => {
@@ -150,24 +231,82 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     return () => window.removeEventListener('keydown', onKey)
   }, [overlayOpen, openFocus])
 
+  if (!data) {
+    if (loadFailed) {
+      return (
+        <div className={s.page} style={{ minHeight: '60vh', alignItems: 'center', justifyContent: 'center' }}>
+          <p role="alert" style={{ margin: 0, maxWidth: 420, fontSize: 14.5, lineHeight: 1.6, color: 'var(--pv-soft)', textAlign: 'center' }}>
+            Impossible de lire tes données Productivité pour l’instant.
+          </p>
+          <button type="button" className={s.btnGhost} onClick={() => { void load() }}>Réessayer</button>
+        </div>
+      )
+    }
+    return <div className={s.page} style={{ minHeight: '60vh' }} aria-busy="true" />
+  }
   if (!now) return <div className={s.page} style={{ minHeight: '60vh' }} aria-busy="true" />
 
+  // ─── Données enregistrées ─────────────────────────────────────────
+  const S = data.settings
+  const tz = S.home_tz
+  const patchData = (fn: (d: ProdData) => ProdData) => setData(d => (d ? fn(d) : d))
+  const uid = () => {
+    if (!userId.current) throw new Error('session absente')
+    return userId.current
+  }
+  /** Remplace (ou ajoute) une ligne d'un jour, puis l'écrit en upsert. */
+  const saveRow = <K extends ListKey>(key: K, row: RowOf<K>, same: (a: RowOf<K>, b: RowOf<K>) => boolean, write: () => Promise<unknown>) => {
+    const list = data[key] as RowOf<K>[]
+    const old = list.find(r => same(r, row))
+    patchData(d => ({ ...d, [key]: putRow(d[key] as RowOf<K>[], row, same) }))
+    persist(write, () => patchData(d => ({ ...d, [key]: restoreRow(d[key] as RowOf<K>[], row, old, same) })))
+  }
+  const saveSet = (patch: Partial<SettingsRow>) => {
+    const old = data.settings
+    const back = Object.fromEntries(Object.keys(patch).map(k => [k, old[k as keyof SettingsRow]])) as Partial<SettingsRow>
+    const next = { ...old, ...patch }
+    patchData(d => ({ ...d, settings: { ...d.settings, ...patch } }))
+    persist(() => saveSettings(supabase, uid(), next), () => patchData(d => ({ ...d, settings: { ...d.settings, ...back } })))
+  }
+  const patchTasks = (ids: readonly string[], patch: TaskPatch) => {
+    if (ids.some(id => id.startsWith('tmp-'))) { showToast('tasks', 'Un instant : la tâche s’enregistre.'); return }
+    const olds = data.tasks.filter(t => ids.includes(t.id))
+    if (!olds.length) return
+    const local: Partial<TaskRow> = { ...patch }
+    delete (local as TaskPatch).status
+    patchData(d => ({ ...d, tasks: d.tasks.map(t => (ids.includes(t.id) ? { ...t, ...local } : t)) }))
+    persist(() => updateTasks(supabase, ids, patch), () => patchData(d => ({ ...d, tasks: d.tasks.map(t => olds.find(o => o.id === t.id) ?? t) })))
+  }
+  const dur: RitualDurations = { sport: S.sport_min, med: S.med_min, routine: S.routine_min }
+  const setDur = (d: RitualDurations) => saveSet({ sport_min: d.sport, med_min: d.med, routine_min: d.routine })
+  const thr = S.stress_threshold
+  const breath = breathOverride ?? S.breath
+  const setBreath = (b: BreathKind) => {
+    setBreathOverride(null)
+    if (b !== S.breath) saveSet({ breath: b })
+  }
+  const hmAt = (iso: string) => {
+    const q = zonedParts(new Date(iso), tz)
+    return hm(q.h * 60 + q.mi)
+  }
+
   // ─── Heure et marché ──────────────────────────────────────────────
-  const p = zonedParts(now, HOME_TZ)
+  const p = zonedParts(now, tz)
   const today = { y: p.y, m: p.m, d: p.d }
+  const todayK = dayKey(today)
   const nowSec = p.h * 3600 + p.mi * 60 + p.s
   const nowMin = nowSec / 60
   const trading = isTradingDay(today)
   // Férié NYSE un jour de semaine : pas de session ni de journal, le sport reste.
   const holiday = isWeekday(today) ? usHoliday(today) : null
   const sportDay = trading || !!holiday
-  const mt = usMarketTimes(today)
+  const mt = usMarketTimes(today, tz)
   const OPEN = mt.open
   const SEND = mt.sessionEnd
   const MCLOSE = mt.close
   const early = trading && mt.earlyClose
   const nextDay = nextTradingDay(today)
-  const nextMt = usMarketTimes(nextDay)
+  const nextMt = usMarketTimes(nextDay, tz)
   const nextIsTomorrow = dayKey(addDays(today, 1)) === dayKey(nextDay)
   const nextOpenLabel = nextIsTomorrow ? 'demain' : DAYS_FR[weekdayOf(nextDay)]
   const nextOpenAt = `${nextOpenLabel} à ${hm(nextMt.open)}`
@@ -192,11 +331,37 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const stressAt = hm(OPEN + DEMO_STRESS.from + 5)
 
   // ─── Tâches et blocs ──────────────────────────────────────────────
-  const todayTasks = tasks.filter(t => !t.day)
+  const prioOf = (n: number): 0 | 1 | 2 => (n >= 2 ? 2 : n >= 1 ? 1 : 0)
+  const fromDay = (dt: DayTask): Task => ({
+    id: dt.row.id, title: dt.row.title, cat: dt.row.category ?? 'business', top: dt.row.top3, prio: prioOf(dt.row.priority),
+    // Une tâche reportée perd son heure d'hier : on la replanifie avec l'horloge.
+    at: dt.carried ? undefined : dt.row.planned_min ?? undefined, d: dt.row.duration_min ?? 30,
+    day: 0, dayLabel: '', done: dt.done, carried: dt.carried,
+  })
+  const fromLater = (t: TaskRow): Task => {
+    const n = dayDiff(todayK, t.planned_date!)
+    const cd = parseDayKey(t.planned_date!)
+    return {
+      id: t.id, title: t.title, cat: t.category ?? 'business', top: t.top3, prio: prioOf(t.priority),
+      at: t.planned_min ?? undefined, d: t.duration_min ?? 30, done: t.done, day: n,
+      dayLabel: n < 7 ? capitalize(DAYS_FR[weekdayOf(cd)]) : `${cd.d} ${MONTHS_FR[cd.m - 1]}`,
+    }
+  }
+  const todayTasks = tasksOfDay(data.tasks, todayK, tz, todayK).map(fromDay)
+  const tasks = [...todayTasks, ...upcomingTasks(data.tasks, todayK).map(fromLater)]
   const tById = new Map(tasks.map(t => [t.id, t]))
+
+  const ritRows = data.rituals.filter(r => r.day === todayK)
+  const ritRow = (k: RitualKey) => ritRows.find(r => r.step === k)
+  const rit = Object.fromEntries(RITUAL_KEYS.map(k => [k, !!ritRow(k)?.done])) as Record<RitualKey, boolean>
+  const skip = Object.fromEntries(RITUAL_KEYS.map(k => [k, !!ritRow(k)?.skipped])) as Record<RitualKey, boolean>
+  const ritDoneAt: Partial<Record<RitualKey, string>> = Object.fromEntries(
+    ritRows.filter(r => r.done && r.done_at).map(r => [r.step, hmAt(r.done_at!)]))
+  focusCtx.current = { tz, medDone: rit.med }
+
   const BL: DayBlock[] = []
   if (sportDay) {
-    BL.push({ id: 'sport', cat: 'corps', icon: 'padel', title: DEMO_SPORT.title, note: `effort ${DEMO_SPORT.effort} · avant la 1re session`, s: ritual.sport.s, e: ritual.sport.e, ritual: 'sport', whoop: true })
+    BL.push({ id: 'sport', cat: 'corps', icon: 'padel', title: DEMO_SPORT.title, note: `effort ${DEMO_SPORT.effort} · avant la 1re session`, s: ritual.sport.s, e: ritual.sport.e, ritual: 'sport' })
   }
   if (trading && sessionRitual) {
     BL.push({ id: 'med', cat: 'corps', icon: 'med', title: 'Méditation', note: 'respiration carrée', s: sessionRitual.med.s, e: sessionRitual.med.e, ritual: 'med' })
@@ -206,22 +371,28 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   }
   for (const ev of DEMO_EVENTS) BL.push({ ...ev })
   for (const t of todayTasks) {
-    if (t.at != null) BL.push({ id: `k${t.id}`, cat: t.cat, icon: t.icon ?? '', title: t.short ?? t.title, note: t.top ? 'Top 3' : 'tâche', s: t.at, e: t.at + (t.d ?? 30), taskId: t.id, top: !!t.top })
+    if (t.at != null) BL.push({ id: `k${t.id}`, cat: t.cat, icon: CAT[t.cat].icon, title: t.short ?? t.title, note: t.top ? 'Top 3' : 'tâche', s: t.at, e: t.at + (t.d ?? 30), taskId: t.id, top: !!t.top })
   }
   BL.sort((a, b) => a.s - b.s)
-  const journalDone = rit.journal || noted
-  // Démo WHOOP : la séance de sport est détectée 2 min après sa fin et coche l'étape
-  // toute seule (sauf si tu l'as décochée à la main).
-  const whoopSportAt = sportDay && nowMin >= ritual.sport.e + 2 ? hm(ritual.sport.e + 2) : null
-  const sportAuto = !!whoopSportAt && !sportUndo
-  const ritDone = { ...rit, sport: rit.sport || sportAuto, journal: journalDone }
-  const ritDoneAt: Partial<Record<RitualKey, string>> = sportAuto && !rit.sport
-    ? { ...ritAt, sport: `${whoopSportAt} · détecté par WHOOP` } : ritAt
+  const journalDone = rit.journal
+  const ritDone = rit
   // Une seule règle pour l'état des étapes du rituel (en cours, « Pas fait »…),
   // lue par la frise, la carte Rituel et la carte Maintenant.
   const ritState = stateByKey(dayRitualSteps({
     ritual, dur, trading, sportDay, open: OPEN, sessionEnd: SEND, done: ritDone, skip, now: nowMin,
   }))
+  const dayRow = data.days.find(d => d.day === todayK)
+  const closedRow = isClosed(dayRow) ? dayRow : null
+  const closed = closedRow
+    ? { score: closedRow.score, moved: closedRow.moved_count ?? 0, aside: closedRow.abandoned_count ?? 0, at: hmAt(closedRow.closed_at) }
+    : null
+  const slots = slotState(data.slots, todayK)
+  const slot = slots.slot
+  const zeroed = Object.fromEntries(slots.zeroed.map(k => [k, true])) as Partial<Record<(typeof INBOX_KEYS)[number], boolean>>
+  const diff = postStates(data.posts, todayK)
+  const pubAt: Partial<Record<PostChannel, string>> = Object.fromEntries(
+    data.posts.filter(r => r.day === todayK && r.state === 'pub' && r.at_min != null).map(r => [r.channel, hm(r.at_min!)]))
+
   const isDone = (b: DayBlock) =>
     b.ritual ? !!ritDone[b.ritual]
       : b.taskId ? !!tById.get(b.taskId)?.done
@@ -230,15 +401,19 @@ export default function Productivity({ firstName, onNavigate }: Props) {
             : b.e <= nowMin
 
   const setRit = (k: RitualKey, v: boolean) => {
-    if (k === 'sport') setSportUndo(!v)
-    if (k === 'journal') setNoted(v)
-    setRitAt(x => ({ ...x, [k]: v ? hm(nowMin) : undefined }))
-    setRitState(r => ({ ...r, [k]: v }))
+    const old = ritRow(k)
+    const row: RitualRow = { day: todayK, step: k, done: v, done_at: v ? new Date().toISOString() : null, skipped: v ? false : old?.skipped ?? false }
+    saveRow('rituals', row, sameRitual, () => saveRitual(supabase, uid(), row))
   }
-  const markTask = (id: string, v: boolean) => setTasks(ts => ts.map(x => (x.id === id ? { ...x, done: v } : x)))
+  const skipRit = (k: RitualKey) => {
+    const old = ritRow(k)
+    const row: RitualRow = { day: todayK, step: k, done: old?.done ?? false, done_at: old?.done_at ?? null, skipped: true }
+    saveRow('rituals', row, sameRitual, () => saveRitual(supabase, uid(), row))
+  }
+  const markTask = (id: string, v: boolean) => patchTasks([id], doneTaskPatch(v, new Date()))
   const noteSession = () => {
     setRit('journal', true)
-    showToast('hero', `Session notée : +${DEMO_SESSION_RESULT.pnl.toLocaleString('fr-FR')} $. Ton journal est coché.`)
+    showToast('hero', 'Journal coché.')
   }
   const openRoutine = () => onNavigate('trading-perso')
   const openTrading = () => onNavigate('trading-perso')
@@ -249,11 +424,23 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const ritTotal = trading ? 4 : holiday ? 1 : 4
   const zN = INBOX_KEYS.filter(k => zeroed[k]).length
   const live = dayScore({ ritualsDone: ritCount, ritualsTotal: ritTotal, tasks: todayTasks, diffusion: [diff.ig, diff.x, diff.dc], slotsDone: slot, channelsZeroed: zN })
-  const score = closed ? closed.score : live.score
+  // Journée clôturée : score et piliers figés. Rouverte : de nouveau en direct.
+  const score = closedRow ? closedRow.score : live.score
+  const pillars: [number, number, number, number] = closedRow
+    ? [closedRow.pillar_rituals ?? live.pillars[0], closedRow.pillar_tasks ?? live.pillars[1], closedRow.pillar_diffusion ?? live.pillars[2], closedRow.pillar_messages ?? live.pillars[3]]
+    : live.pillars
   const tier = scoreTier(score)
   const weekIdx = (p.weekday + 6) % 7 // lundi = 0
-  const pastScores = DEMO_WEEK_SCORES.slice(0, weekIdx)
-  const streak = streakAtLeast([score, ...[...pastScores].reverse()])
+  const pastBars = pastWeekBars(data, todayK, tz)
+  const streak = streakAtLeast([score, ...pastScoresNewestFirst(data, todayK, tz)])
+  const weekAvg = average([...pastBars.map(b => b.value), score])
+  const pastAvg = average(pastBars.map(b => b.value))
+  // Diffusion des jours passés de la semaine (points sous chaque canal).
+  const monday = mondayOf(todayK)
+  const pastPub = Object.fromEntries(POST_CHANNELS.map(k => [k, pastBars.map((_, i) => {
+    const d = shiftDay(monday, i)
+    return data.posts.some(r => r.day === d && r.channel === k && r.state === 'pub')
+  })])) as Record<PostChannel, boolean[]>
 
   // ─── Carte Maintenant ─────────────────────────────────────────────
   const openN = todayTasks.filter(t => !t.done).length
@@ -285,7 +472,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
       title: 'Méditation avant la session',
       desc: `${dur.med} min de respiration carrée. Tu arrives à l’ouverture la tête claire, sans courir après le marché.`,
       primary: { label: 'Commencer maintenant', icon: 'play', run: () => openFocus('ritual') },
-      secondary: { label: 'Passer cette fois', run: () => { setSkip(x => ({ ...x, med: true })); showToast('hero', 'Méditation passée : elle ne compte pas dans ton score.') } },
+      secondary: { label: 'Passer cette fois', run: () => { skipRit('med'); showToast('hero', 'Méditation passée : elle ne compte pas dans ton score.') } },
     }
     else if (b.ritual === 'routine') h = { title: 'Routine pré-marché', desc: `Check-in, biais, niveaux clés et plan du jour : ${dur.routine} min sur ton dashboard trading.`, primary: { label: 'Ouvrir ma routine', icon: 'ext', run: openRoutine } }
     else if (b.session) h = { title: 'Session US · NQ / YM', desc: 'Live Discord avec la communauté. Tes setups validés, ta perte max respectée, rien d’autre.', primary: { label: 'Rejoindre le live', icon: 'ext', run: () => showToast('hero', 'Ouverture de Discord…') } }
@@ -343,7 +530,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const ny = zonedParts(now, MARKET_TZ)
   const pad = (n: number) => String(n).padStart(2, '0')
   const clocks = [
-    { city: 'GUADELOUPE', time: `${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}`, main: true },
+    { city: tz === HOME_TZ ? 'GUADELOUPE' : (tz.split('/').pop() ?? tz).replace(/_/g, ' ').toUpperCase(), time: `${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}`, main: true },
     { city: 'PARIS', time: `${pad(paris.h)}:${pad(paris.mi)}`, main: false },
     { city: 'NEW YORK', time: `${pad(ny.h)}:${pad(ny.mi)}`, main: false },
   ]
@@ -352,18 +539,29 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     ? (p.h < 12 ? `Bonjour ${firstName}.` : p.h < 18 ? `Bon après-midi, ${firstName}.` : `Bonsoir ${firstName}.`)
     : (p.h < 12 ? 'Bonjour.' : p.h < 18 ? 'Bon après-midi.' : 'Bonsoir.')
   const googleN = BL.filter(b => b.meet).length
-  const summary = `${googleN} rendez-vous · ${todayTasks.length} tâches dont ${todayTasks.filter(t => t.top).length} prioritaires · ${trading ? `ouverture US à ${hm(OPEN)}${early ? `, clôture anticipée à ${hm(MCLOSE)}` : ''}` : holiday ? `marché US fermé (${holiday}), ouverture ${nextOpenAt}` : `marché fermé, ouverture ${nextOpenAt}`}`
+  const nTop = todayTasks.filter(t => t.top).length
+  const tasksTxt = todayTasks.length === 0 ? 'aucune tâche'
+    : `${todayTasks.length} ${todayTasks.length > 1 ? 'tâches' : 'tâche'}${nTop ? ` dont ${nTop} ${nTop > 1 ? 'prioritaires' : 'prioritaire'}` : ''}`
+  const summary = `${googleN} rendez-vous · ${tasksTxt} · ${trading ? `ouverture US à ${hm(OPEN)}${early ? `, clôture anticipée à ${hm(MCLOSE)}` : ''}` : holiday ? `marché US fermé (${holiday}), ouverture ${nextOpenAt}` : `marché fermé, ouverture ${nextOpenAt}`}`
   const pulseOn = p.s % 2 === 1
 
   // ─── Ajout rapide ─────────────────────────────────────────────────
   const parsed = draft.trim() ? parseQuickAdd(draft, p.weekday) : null
   const addTask = () => {
     if (!parsed || !parsed.title) return
-    const id = `n${Date.now()}`
-    setTasks(ts => [...ts, { id, title: parsed.title, cat: parsed.cat, day: parsed.day, dayLabel: parsed.dayLabel, at: parsed.at ?? undefined, d: 30, prio: parsed.prio, top: parsed.top, done: false }])
+    const tmp = `tmp-${Date.now()}`
+    const nt: NewTask = {
+      title: parsed.title, category: parsed.cat, priority: parsed.prio, top3: parsed.top,
+      planned_date: shiftDay(todayK, parsed.day), planned_min: parsed.at, duration_min: 30,
+    }
+    patchData(d => ({ ...d, tasks: [...d.tasks, { id: tmp, ...nt, done: false, done_at: null, abandoned_at: null }] }))
+    persist(async () => {
+      const row = await insertTask(supabase, nt)
+      patchData(d => ({ ...d, tasks: d.tasks.map(t => (t.id === tmp ? row : t)) }))
+    }, () => patchData(d => ({ ...d, tasks: d.tasks.filter(t => t.id !== tmp) })))
     setDraft('')
-    setFresh(id)
-    setTimeout(() => setFresh(f => (f === id ? null : f)), 60)
+    setFresh(tmp)
+    setTimeout(() => setFresh(f => (f === tmp ? null : f)), 60)
     setTab(parsed.day ? 'avenir' : tab === 'faites' ? 'jour' : tab)
     showToast('tasks', parsed.day
       ? `Ajoutée à ${parsed.day === 1 ? 'demain' : parsed.dayLabel.toLowerCase()}${parsed.at !== null ? ` à ${hm(parsed.at)}` : ''}.`
@@ -372,7 +570,8 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const planTask = (t: Task) => {
     const at = firstFreeSlot(BL, Math.max(nowMin, 7 * 60))
     if (at === null) { showToast('tasks', 'Plus de créneau libre aujourd’hui : écris « demain » pour la reporter.'); return }
-    setTasks(ts => ts.map(x => (x.id === t.id ? { ...x, at, d: 30 } : x)))
+    // Une tâche reportée replanifiée devient une tâche d'aujourd'hui.
+    patchTasks([t.id], { planned_min: Math.floor(at), duration_min: 30, ...(t.carried ? { planned_date: todayK } : {}) })
     showToast('tasks', `Planifiée à ${hm(at)}, elle apparaît dans ta journée.`)
   }
   const planHere = (start: number) => {
@@ -389,15 +588,75 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     connectTimer.current = setTimeout(() => { setHrBusy(false); setHrOn(true) }, DEMO_CONNECT_MS)
   }
 
+  // ─── Diffusion ────────────────────────────────────────────────────
+  const savePostState = (k: PostChannel, next: DiffusionState) => {
+    const row = { day: todayK, channel: k, state: next, at_min: next === 'pub' ? Math.floor(nowMin) : null }
+    saveRow('posts', row, samePost, () => savePost(supabase, uid(), row))
+  }
+
   // ─── Clôture ──────────────────────────────────────────────────────
-  const closeDay = (rep: Record<string, 'demain' | 'abandon'>) => {
+  // « Demain » : rien à écrire, la tâche reviendra demain, « reportée ».
+  // « Plus tard » : abandoned_at, la tâche quitte la page et reste dans le kanban.
+  const closeDay = (rep: Record<string, 'demain' | 'plus-tard'>, energy: number, victory: string) => {
     const opens = todayTasks.filter(t => !t.done)
-    const moved = opens.filter(t => (rep[t.id] ?? 'demain') === 'demain').length
-    setTasks(ts => ts
-      .filter(t => t.day || t.done || (rep[t.id] ?? 'demain') === 'demain')
-      .map(t => (!t.day && !t.done ? { ...t, day: 1, dayLabel: '', at: undefined } : t)))
-    setClosed({ score, moved, at: hm(nowMin) })
+    const asideIds = opens.filter(t => rep[t.id] === 'plus-tard' && !t.id.startsWith('tmp-')).map(t => t.id)
+    const closedAt = new Date().toISOString()
+    const row: DayRow = {
+      day: todayK, closed_at: closedAt, score: live.score,
+      pillar_rituals: round3(live.pillars[0]), pillar_tasks: round3(live.pillars[1]),
+      pillar_diffusion: round3(live.pillars[2]), pillar_messages: round3(live.pillars[3]),
+      energy: energy || null, victory: victory.trim().slice(0, 500) || null,
+      moved_count: opens.length - asideIds.length, abandoned_count: asideIds.length,
+    }
+    const oldDay = dayRow
+    const oldTasks = data.tasks.filter(t => asideIds.includes(t.id))
+    patchData(d => ({
+      ...d,
+      days: putRow(d.days, row, sameDay),
+      tasks: d.tasks.map(t => (asideIds.includes(t.id) ? { ...t, abandoned_at: closedAt } : t)),
+    }))
+    persist(async () => {
+      await updateTasks(supabase, asideIds, { abandoned_at: closedAt })
+      try {
+        await saveDay(supabase, uid(), row)
+      } catch (e) {
+        await updateTasks(supabase, asideIds, { abandoned_at: null }).catch(() => {})
+        throw e
+      }
+    }, () => patchData(d => ({
+      ...d,
+      days: restoreRow(d.days, row, oldDay, sameDay),
+      tasks: d.tasks.map(t => oldTasks.find(o => o.id === t.id) ?? t),
+    })))
     setClosing('done')
+  }
+  // Rouvrir le jour même : le score repart en direct, les tâches mises de côté à cette clôture reviennent.
+  const reopenDay = () => {
+    if (!closedRow) return
+    const at = new Date(closedRow.closed_at).getTime()
+    const back = data.tasks.filter(t => t.abandoned_at && new Date(t.abandoned_at).getTime() === at)
+    const ids = back.map(t => t.id)
+    const row: DayRow = { ...closedRow, closed_at: null }
+    patchData(d => ({
+      ...d,
+      days: putRow(d.days, row, sameDay),
+      tasks: d.tasks.map(t => (ids.includes(t.id) ? { ...t, abandoned_at: null } : t)),
+    }))
+    persist(async () => {
+      await updateTasks(supabase, ids, { abandoned_at: null })
+      try {
+        await saveDay(supabase, uid(), row)
+      } catch (e) {
+        await updateTasks(supabase, ids, { abandoned_at: closedRow.closed_at }).catch(() => {})
+        throw e
+      }
+    }, () => patchData(d => ({
+      ...d,
+      days: putRow(d.days, closedRow, sameDay),
+      tasks: d.tasks.map(t => back.find(o => o.id === t.id) ?? t),
+    })))
+    setClosing(null)
+    showToast('hero', 'Journée rouverte : ton score repart en direct.')
   }
   // Ligne « Ensuite » du mode focus : le prochain bloc à venir, jamais une heure passée.
   const focusNext = nextUpcomingBlock(BL, nowMin, isDone, b =>
@@ -428,7 +687,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
                 </span>
               </div>
               <button type="button" className={s.btnGhost} onClick={() => setClosing(closed ? 'done' : 'form')}>
-                <Icon name="moon" stroke="var(--pv-gold)" />Clôturer
+                <Icon name="moon" stroke="var(--pv-gold)" />{closed ? 'Clôturée' : 'Clôturer'}
               </button>
               <button type="button" className={s.btnGold} onClick={() => openFocus()} aria-keyshortcuts="F">
                 <Icon name="target" stroke="var(--pv-ink)" width={2} />Mode focus<kbd className={s.kbd}>F</kbd>
@@ -440,9 +699,9 @@ export default function Productivity({ firstName, onNavigate }: Props) {
         <div className={s.row}>
           <NowCard hero={hero} dial={dial} mounted={mounted} compact={compact} pulseOn={pulseOn} toast={toast?.where === 'hero' ? toast.text : null} />
           <ScoreCard
-            score={score} tier={tier} pillars={live.pillars} mounted={mounted}
+            score={score} tier={tier} pillars={pillars} mounted={mounted}
             counts={{ rituals: ritCount, ritualsTotal: ritTotal, tasksDone: todayTasks.filter(t => t.done).length, tasksTotal: todayTasks.length, published: (['ig', 'x', 'dc'] as const).filter(k => diff[k] === 'pub').length, slots: Math.min(slot, 2) }}
-            weekIdx={weekIdx} pastScores={pastScores} streak={streak} today={today}
+            weekIdx={weekIdx} pastBars={pastBars} weekAvg={weekAvg} streak={streak} today={today}
           />
         </div>
 
@@ -456,7 +715,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
             ? `Connecte ton bracelet avant ${hm(OPEN)} : pendant la session, ta fréquence cardiaque s’affiche ici en direct, et tu es prévenu si elle s’emballe.`
             : nowMin < SEND ? 'Connecte ton bracelet pour suivre ta fréquence cardiaque pendant la session.'
               : `Session terminée. Ce matin : moyenne 81 bpm, pic à 98 à ${stressAt}.`}
-          onConnect={connect} onDisconnect={() => setHrOn(false)} onCycleThreshold={() => setThr(nextThreshold(thr))}
+          onConnect={connect} onDisconnect={() => setHrOn(false)} onCycleThreshold={() => saveSet({ stress_threshold: nextThreshold(thr) })}
         />
 
         <div className={s.rowTop}>
@@ -499,14 +758,12 @@ export default function Productivity({ firstName, onNavigate }: Props) {
 
         <div className={s.row}>
           <DiffusionCard
-            weekIdx={weekIdx}
+            weekIdx={weekIdx} pastPub={pastPub}
             diff={diff} pubAt={pubAt} sessionDone={sessionDone}
-            onCycle={(k, next) => {
-              setDiff(d => ({ ...d, [k]: next }))
-              if (next === 'pub') setPubAt(x => ({ ...x, [k]: hm(nowMin) }))
-            }}
+            onCycle={(k, next) => savePostState(k, next)}
             onDrafts={() => {
-              setDiff(d => ({ ...d, dc: d.dc === 'pub' ? 'pub' : 'ready', x: d.x === 'pub' ? 'pub' : 'ready' }))
+              if (diff.dc !== 'pub') savePostState('dc', 'ready')
+              if (diff.x !== 'pub') savePostState('x', 'ready')
               showToast('diff', 'Brouillons prêts : récap Discord et thread X, à valider.')
             }}
             onLink={l => showToast('diff', `Ouverture : ${l.toLowerCase()}…`)}
@@ -517,11 +774,11 @@ export default function Productivity({ firstName, onNavigate }: Props) {
             onToggle={k => {
               if (slot >= 2) return
               const nz = { ...zeroed, [k]: !zeroed[k] }
-              if (INBOX_KEYS.filter(x => nz[x]).length === INBOX_KEYS.length) {
-                setSlot(slot + 1)
-                setZeroed({})
-                showToast('msg', `Créneau terminé. Notifications coupées jusqu’au prochain.`)
-              } else setZeroed(nz)
+              const list = INBOX_KEYS.filter(x => nz[x])
+              const full = list.length === INBOX_KEYS.length
+              const row: SlotRow = { day: todayK, slot, done: full, done_at: full ? new Date().toISOString() : null, channels_zeroed: [...list] }
+              saveRow('slots', row, sameSlot, () => saveSlot(supabase, uid(), row))
+              if (full) showToast('msg', `Créneau terminé. Notifications coupées jusqu’au prochain.`)
             }}
             onPipeline={() => onNavigate('pipeline')}
             toast={toast?.where === 'msg' ? toast.text : null}
@@ -542,16 +799,16 @@ export default function Productivity({ firstName, onNavigate }: Props) {
           hrOn={hrOn} hr={hr} hrStart={calmAt != null ? hrAt(calmAt) : hr}
           hrSeries={Array.from({ length: 30 }, (_, i) => hrAt(nowSec - (29 - i) * 2))}
           nextText={focusNext ? `Ensuite : ${lowerFirst(focusNext.title)} à ${hm(focusNext.s)}${trading && nowMin < OPEN && !focusNext.session ? ` · ouverture US à ${hm(OPEN)}` : ''}` : null}
-          onClose={() => setFocus(null)}
+          onClose={() => { setFocus(null); setBreathOverride(null) }}
           onFinish={() => {
             setFocus(null)
+            setBreathOverride(null)
             if (focus.kind === 'quick') {
               showToast('hero', 'Bien joué. Ta fréquence cardiaque redescend : reprends ta session à froid.')
             } else if (focus.kind === 'free') {
               showToast('hero', 'Méditation libre terminée.')
             } else {
               setRit('med', true)
-              setSkip(x => ({ ...x, med: false }))
               showToast('hero', 'Méditation faite. Prochaine étape : ta routine pré-marché.')
             }
           }}
@@ -569,13 +826,18 @@ export default function Productivity({ firstName, onNavigate }: Props) {
             { label: 'Messages', val: `${Math.min(slot, 2)}/2` },
           ]}
           openTasks={todayTasks.filter(t => !t.done)}
+          average={pastAvg}
+          initial={{ energy: dayRow?.energy ?? 0, victory: dayRow?.victory ?? '' }}
           tomorrowText={`Padel ${hm(DEMO_SPORT.start)} · méditation ${hm(tomorrowRitual.med.s)} · ouverture US ${hm(nextMt.open)} · 2 rendez-vous`}
           tomorrowLabel={nextIsTomorrow ? 'Demain' : capitalizeFirst(nextOpenLabel)}
           closed={closed}
           onCloseDay={closeDay}
+          onReopen={reopenDay}
           onClose={() => setClosing(null)}
         />
       )}
+
+      {saveErr && <p role="status" className={s.saveErr}>{SAVE_ERROR}</p>}
     </>
   )
 }
