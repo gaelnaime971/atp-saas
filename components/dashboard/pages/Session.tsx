@@ -9,6 +9,8 @@ import { toneForPlanScore } from '@/lib/format'
 import type { TraderAccount } from '@/lib/types'
 
 import { DEFAULT_INSTRUMENT, defaultInstrument } from '@/lib/session/instrument'
+import { EMPTY_PNL, signedPnl, type PnlEntry } from '@/lib/session/pnl-entry'
+import PnlField from '@/components/dashboard/PnlField'
 
 const INSTRUMENTS = ['ES', 'NQ', 'DAX', 'YM', 'MYM', 'MNQ', 'GC', 'MGC']
 const MOODS = ['😴', '😬', '😐', '😌', '🎯', '🔥'] as const
@@ -66,7 +68,11 @@ export default function Session() {
   // Dernier instrument utilisé par le membre, sinon NQ (lib/session/instrument).
   const [instrument, setInstrument] = useState(DEFAULT_INSTRUMENT)
   const [tradesCount, setTradesCount] = useState<number>(0)
-  const [pnl, setPnl] = useState<number>(0)
+  // Nouvelle session : aucun choix Gain / Perte / Break-even par défaut ;
+  // l'enregistrement reste bloqué tant que le P&L n'est pas complet.
+  const [pnlEntry, setPnlEntry] = useState<PnlEntry>(EMPTY_PNL)
+  const signed = signedPnl(pnlEntry)
+  const pnl = signed ?? 0
   const [rValue, setRValue] = useState<number>(0)
   const [winRate, setWinRate] = useState<number>(0)
   const [maxDrawdown, setMaxDrawdown] = useState<number>(0)
@@ -108,12 +114,13 @@ export default function Session() {
   const planTag = getPlanTag(planScore)
 
   async function handleSubmit() {
+    if (signed == null) return
     setLoading(true)
     try {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) throw new Error('Non authentifié')
 
-      const result: 'win' | 'loss' | 'breakeven' = pnl > 0 ? 'win' : pnl < 0 ? 'loss' : 'breakeven'
+      const result: 'win' | 'loss' | 'breakeven' = signed > 0 ? 'win' : signed < 0 ? 'loss' : 'breakeven'
 
       const extraData = {
         account_ids: selectedAccountIds,
@@ -131,7 +138,7 @@ export default function Session() {
       const { error } = await supabase.from('trading_sessions').insert({
         trader_id: user.id,
         session_date: date,
-        pnl,
+        pnl: signed,
         result,
         trades_count: tradesCount,
         instrument,
@@ -328,28 +335,9 @@ export default function Session() {
             </div>
           </div>
 
-          {/* P&L + R */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, marginBottom: 18 }}>
-            {/* P&L */}
-            <div style={{
-              background: pnl > 0 ? 'rgba(var(--color-profit-rgb), 0.08)' : pnl < 0 ? 'rgba(var(--color-loss-rgb), 0.08)' : 'var(--bg3)',
-              border: `1px solid ${pnl > 0 ? 'rgba(var(--color-profit-rgb), 0.25)' : pnl < 0 ? 'rgba(var(--color-loss-rgb), 0.25)' : 'var(--border)'}`,
-              borderRadius: 10, padding: '10px 12px',
-            }}>
-              <div style={{ fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#6b7280', marginBottom: 6 }}>P&L ($)</div>
-              <input
-                type="number"
-                value={pnl || ''}
-                onChange={e => setPnl(e.target.value === '' ? 0 : Number(e.target.value))}
-                onFocus={e => e.target.select()}
-                placeholder="0"
-                style={{
-                  width: '100%', background: 'transparent', border: 'none',
-                  color: pnl > 0 ? 'var(--color-profit)' : pnl < 0 ? 'var(--color-loss)' : '#e8edf5',
-                  fontSize: 22, fontWeight: 800, textAlign: 'center', outline: 'none',
-                }}
-              />
-            </div>
+          {/* P&L (sélecteur Gain / Perte / Break-even) + R */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10, marginBottom: 18 }}>
+            <PnlField value={pnlEntry} onChange={setPnlEntry} />
 
             {/* R */}
             <div style={{
@@ -454,6 +442,7 @@ export default function Session() {
             size="lg"
             loading={loading}
             onClick={handleSubmit}
+            disabled={signed == null}
             className="w-full"
           >
             ▸ Enregistrer la session
