@@ -91,3 +91,19 @@ export function nextUpcomingBlock<B extends TimeSpan>(
 ): B | undefined {
   return [...blocks].sort((a, b) => a.s - b.s).find(b => b.s > now && !isDone(b) && !exclude(b))
 }
+
+/**
+ * « Pas fait » dans la frise. Étape du rituel : uniquement si son état
+ * (ritualStepStates, via dayRitualSteps) est « missed » — une étape ratée
+ * avant l'ouverture reste neutre jusqu'à l'ouverture US. Tâche : passée et
+ * pas faite.
+ */
+export function blockMissed(
+  b: TimeSpan & { ritual?: string; taskId?: string },
+  now: number,
+  done: boolean,
+  ritualState?: string,
+): boolean {
+  if (b.ritual) return ritualState === 'missed'
+  return !!b.taskId && b.e <= now && !done
+}

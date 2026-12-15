@@ -113,3 +113,65 @@ export function ritualStepStates(steps: readonly RitualStepInput[], now: number,
     return 'pending'
   })
 }
+
+// ─── États du rituel pour toute la page (frise, carte Rituel, carte Maintenant) ───
+
+export interface DayRitualInput {
+  ritual: DayRitual
+  dur: RitualDurations
+  /** Jour avec session US (jour de bourse). */
+  trading: boolean
+  /** Jour avec sport (jour de bourse, ou férié en semaine). */
+  sportDay: boolean
+  open: number
+  sessionEnd: number
+  /** Minutes du journal après la fin de session, et sa durée. */
+  journalAfter?: number
+  journalDur?: number
+  done: Partial<Record<RitualKey, boolean>>
+  skip: Partial<Record<RitualKey, boolean>>
+  now: number
+}
+
+export interface DayRitualStep {
+  k: RitualStepKey
+  s: number
+  e: number
+  state: RitualStepState
+}
+
+/**
+ * Séquence du jour et état de chaque étape, calculés UNE fois pour toute la
+ * page avec ritualStepStates : la frise, la carte Rituel et la carte
+ * Maintenant lisent ce même résultat.
+ */
+export function dayRitualSteps(i: DayRitualInput): DayRitualStep[] {
+  const sr = i.trading ? i.ritual.sessions[0] : undefined
+  const jAfter = i.journalAfter ?? 10
+  const jDur = i.journalDur ?? 15
+  const spans: { k: RitualStepKey; s: number; e: number }[] = []
+  if (i.sportDay) spans.push({ k: 'sport', s: i.ritual.sport.s, e: i.ritual.sport.s + i.dur.sport })
+  if (sr) {
+    spans.push({ k: 'med', s: sr.med.s, e: sr.med.e })
+    spans.push({ k: 'routine', s: sr.routine.s, e: sr.routine.e })
+    spans.push({ k: 'session', s: i.open, e: i.sessionEnd })
+    spans.push({ k: 'journal', s: i.sessionEnd + jAfter, e: i.sessionEnd + jAfter + jDur })
+  }
+  const states = ritualStepStates(
+    spans.map(x => ({
+      ...x,
+      done: x.k === 'session' ? i.now >= i.sessionEnd : !!i.done[x.k],
+      skipped: x.k !== 'session' && !!i.skip[x.k],
+    })),
+    i.now,
+    sr ? i.open : null,
+  )
+  return spans.map((x, n) => ({ ...x, state: states[n] }))
+}
+
+/** Accès par clé : état d'une étape, ou undefined si elle n'existe pas ce jour-là. */
+export function stateByKey(steps: readonly DayRitualStep[]): Partial<Record<RitualStepKey, RitualStepState>> {
+  const out: Partial<Record<RitualStepKey, RitualStepState>> = {}
+  for (const x of steps) out[x.k] = x.state
+  return out
+}

@@ -1,10 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import { timelineRows, mapPercent } from '@/lib/productivity/timeline'
+import { timelineRows, mapPercent, blockMissed } from '@/lib/productivity/timeline'
 import { hm, durTxt, human } from '@/lib/productivity/format'
 import { DEMO_CANDLES } from '@/lib/productivity/demo'
-import type { RitualKey } from '@/lib/productivity/ritual'
+import type { RitualStepKey, RitualStepState } from '@/lib/productivity/ritual'
 import type { DayBlock } from './types'
 import { CardFrame, Check, DemoBadge, Icon, Toast, CAT, catColor, catTint } from './parts'
 import s from './productivity.module.css'
@@ -19,7 +19,8 @@ interface Props {
   /** close = clôture réelle du jour (13:00 New York convertie un jour de clôture anticipée). */
   market: { open: number; close: number; early: boolean; holiday: string | null }
   isDone: (b: DayBlock) => boolean
-  skip: Partial<Record<RitualKey, boolean>>
+  /** États du rituel (dayRitualSteps) : même règle « Pas fait » que la carte Rituel. */
+  ritualStates: Partial<Record<RitualStepKey, RitualStepState>>
   pulseOn: boolean
   toast: string | null
   onToggle: (b: DayBlock) => void
@@ -57,7 +58,7 @@ export default function DayCard(p: Props) {
     const done = p.isDone(b)
     const isPast = b.e <= now
     const cur = b.s <= now && now < b.e
-    const missed = isPast && checkable(b) && !done && !(b.ritual && p.skip[b.ritual])
+    const missed = blockMissed(b, now, done, b.ritual ? p.ritualStates[b.ritual] : undefined)
     const fill = cur ? Math.round(((now - b.s) / (b.e - b.s)) * 100) : isPast ? 100 : 0
     const tag = cur ? 'EN COURS' : missed ? 'PAS FAIT' : b.top ? 'TOP 3' : b.meet ? 'GOOGLE' : b.whoop && done ? 'WHOOP' : ''
     const tagC = cur || b.top ? 'var(--pv-gold-light)' : missed ? 'var(--pv-warn-light)' : b.whoop ? 'var(--color-cat-corps)' : 'var(--color-cat-business)'

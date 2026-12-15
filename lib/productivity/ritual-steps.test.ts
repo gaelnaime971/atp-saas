@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ritualStepStates, type RitualStepInput } from './ritual'
+import { ritualStepStates, dayRitualSteps, stateByKey, placeRitual, DEFAULT_DURATIONS, type RitualStepInput } from './ritual'
+import { blockMissed, nextOpenBlock } from './timeline'
 
 // Jour type : ouverture US 10:30, session jusqu'à 12:30, journal 12:40.
 const OPEN = 630
@@ -68,5 +69,52 @@ describe('séquence du jour : étape en cours et « Pas fait »', () => {
       const n = ritualStepStates(seq({ session: t >= SEND }), t, OPEN).filter(x => x === 'current').length
       expect(n).toBeLessThanOrEqual(1)
     }
+  })
+})
+
+// ─── Une seule règle pour toute la page : dayRitualSteps + blockMissed ───
+
+describe('dayRitualSteps : même état pour la frise, la carte Rituel et la carte Maintenant', () => {
+  const ritual = placeRitual([OPEN], DEFAULT_DURATIONS, 495)
+  const at = (now: number, done: Partial<Record<'sport' | 'med' | 'routine' | 'journal', boolean>> = {}) =>
+    stateByKey(dayRitualSteps({ ritual, dur: DEFAULT_DURATIONS, trading: true, sportDay: true, open: OPEN, sessionEnd: SEND, done, skip: {}, now }))
+  const med = { s: ritual.sessions[0].med.s, e: ritual.sessions[0].med.e, ritual: 'med' }
+
+  it('méditation ratée à 10:00 : neutre partout, pas « Pas fait » dans la frise', () => {
+    const st = at(600, { sport: true })
+    expect(st.med).toBe('pending')
+    expect(blockMissed(med, 600, false, st.med)).toBe(false)
+  })
+
+  it('à l’ouverture (10:30) : « Pas fait » dans la frise comme dans la carte Rituel', () => {
+    const st = at(OPEN, { sport: true })
+    expect(st.med).toBe('missed')
+    expect(blockMissed(med, OPEN, false, st.med)).toBe(true)
+  })
+
+  it('cochée à la main après coup : plus « Pas fait »', () => {
+    const st = at(800, { sport: true, med: true })
+    expect(blockMissed(med, 800, true, st.med)).toBe(false)
+  })
+
+  it('carte Maintenant : seule l’étape en cours du rituel peut être mise en avant', () => {
+    const st = at(600, { sport: true })
+    const blocks = [
+      { id: 'med', ...med },
+      { id: 'routine', s: ritual.sessions[0].routine.s, e: ritual.sessions[0].routine.e, ritual: 'routine' },
+    ]
+    const hb = nextOpenBlock(blocks, 600, () => false, b => st[b.ritual as 'med'] !== 'current')
+    expect(hb?.id).toBe('routine')
+  })
+
+  it('tâche : « Pas fait » dès que son créneau est passé, sans attendre l’ouverture', () => {
+    expect(blockMissed({ s: 540, e: 570, taskId: 't1' }, 600, false)).toBe(true)
+    expect(blockMissed({ s: 540, e: 570, taskId: 't1' }, 600, true)).toBe(false)
+    expect(blockMissed({ s: 540, e: 570 }, 600, false)).toBe(false) // bloc non cochable
+  })
+
+  it('jour férié (pas de session) : le sport seul, « Pas fait » à la fin de son créneau', () => {
+    const st = stateByKey(dayRitualSteps({ ritual: placeRitual([], DEFAULT_DURATIONS, 495), dur: DEFAULT_DURATIONS, trading: false, sportDay: true, open: OPEN, sessionEnd: SEND, done: {}, skip: {}, now: 600 }))
+    expect(st).toEqual({ sport: 'missed' })
   })
 })

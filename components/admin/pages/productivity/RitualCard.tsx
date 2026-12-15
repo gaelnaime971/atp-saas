@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { RITUAL_OPTIONS, ritualStepStates, stepDuration, type DayRitual, type RitualDurations, type RitualKey, type RitualStepKey } from '@/lib/productivity/ritual'
+import { RITUAL_OPTIONS, stepDuration, type DayRitual, type RitualDurations, type RitualKey, type RitualStepKey, type RitualStepState } from '@/lib/productivity/ritual'
 import { hm, durTxt, human } from '@/lib/productivity/format'
 import { CardFrame, Icon } from './parts'
 import s from './productivity.module.css'
@@ -9,6 +9,8 @@ import s from './productivity.module.css'
 type StepKey = RitualStepKey
 
 interface Props {
+  /** États des étapes (dayRitualSteps), partagés avec la frise et la carte Maintenant. */
+  states: Partial<Record<RitualStepKey, RitualStepState>>
   trading: boolean
   /** Jour avec sport (jour de bourse ou férié en semaine). */
   sportDay: boolean
@@ -21,7 +23,6 @@ interface Props {
   setDur: (d: RitualDurations) => void
   done: Record<RitualKey, boolean>
   doneAt: Partial<Record<RitualKey, string>>
-  skip: Partial<Record<RitualKey, boolean>>
   nowMin: number
   nowSec: number
   pulseOn: boolean
@@ -41,7 +42,6 @@ const ACT: Record<StepKey, { l: string; i: string }> = {
 export default function RitualCard(p: Props) {
   const [setOpen, setSetOpen] = useState(false)
   const sr = p.ritual.sessions[0]
-  const sessionDone = p.trading && p.nowMin >= p.sessionEnd
   const sportStep = { k: 'sport' as StepKey, icon: 'padel', title: 'Sport · padel', s: p.ritual.sport.s, d: p.dur.sport }
   // Jour férié : le sport reste, méditation, routine, session et journal disparaissent.
   const steps: { k: StepKey; icon: string; title: string; s: number; d: number }[] = !sr ? (p.sportDay ? [sportStep] : []) : [
@@ -51,14 +51,6 @@ export default function RitualCard(p: Props) {
     { k: 'session', icon: 'session', title: 'Session US · NQ / YM', s: p.open, d: p.sessionEnd - p.open },
     { k: 'journal', icon: 'journal', title: 'Journal de session', s: p.sessionEnd + 10, d: 15 },
   ]
-  const isDone = (k: StepKey) => (k === 'session' ? sessionDone : !!p.done[k])
-  // « Pas fait » (ambre) pour sport, méditation et routine pas faites à l'ouverture US ;
-  // l'étape en cours est la première pas faite dont le moment n'est pas passé.
-  const states = ritualStepStates(
-    steps.map(x => ({ k: x.k, s: x.s, e: x.s + x.d, done: isDone(x.k), skipped: x.k !== 'session' && !!p.skip[x.k] })),
-    p.nowMin,
-    sr ? p.open : null,
-  )
   const ritCount = (['sport', 'med', 'routine', 'journal'] as const).filter(k => p.done[k]).length
 
   const stepper = (key: keyof RitualDurations, label: string, hint: string) => {
@@ -111,7 +103,7 @@ export default function RitualCard(p: Props) {
       ) : (
         <ol style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column' }}>
           {steps.map((x, i) => {
-            const st = states[i]
+            const st = p.states[x.k] ?? 'pending'
             const done = st === 'done'
             const cur = st === 'current'
             const skipped = st === 'skipped'

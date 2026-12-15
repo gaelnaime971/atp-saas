@@ -9,7 +9,7 @@ import { usHoliday } from '@/lib/productivity/us-market-calendar'
 import { pickFocusKind, type FocusKind } from '@/lib/productivity/focus'
 import { hm, clock, human, dateLabel, DAYS_FR } from '@/lib/productivity/format'
 import { dayScore, scoreTier, streakAtLeast } from '@/lib/productivity/score'
-import { placeRitual, DEFAULT_DURATIONS, type RitualDurations, type RitualKey } from '@/lib/productivity/ritual'
+import { placeRitual, dayRitualSteps, stateByKey, DEFAULT_DURATIONS, type RitualDurations, type RitualKey } from '@/lib/productivity/ritual'
 import { nextOpenBlock, nextUpcomingBlock, firstFreeSlot } from '@/lib/productivity/timeline'
 import { parseQuickAdd } from '@/lib/productivity/quick-add'
 import { recoveryZone, heartAlert, nextThreshold, DEFAULT_THRESHOLD, type HeartSample } from '@/lib/productivity/body'
@@ -217,6 +217,11 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const ritDone = { ...rit, sport: rit.sport || sportAuto, journal: journalDone }
   const ritDoneAt: Partial<Record<RitualKey, string>> = sportAuto && !rit.sport
     ? { ...ritAt, sport: `${whoopSportAt} · détecté par WHOOP` } : ritAt
+  // Une seule règle pour l'état des étapes du rituel (en cours, « Pas fait »…),
+  // lue par la frise, la carte Rituel et la carte Maintenant.
+  const ritState = stateByKey(dayRitualSteps({
+    ritual, dur, trading, sportDay, open: OPEN, sessionEnd: SEND, done: ritDone, skip, now: nowMin,
+  }))
   const isDone = (b: DayBlock) =>
     b.ritual ? !!ritDone[b.ritual]
       : b.taskId ? !!tById.get(b.taskId)?.done
@@ -254,7 +259,8 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const openN = todayTasks.filter(t => !t.done).length
   let hb: DayBlock | undefined
   if (sessionDone && !journalDone) hb = BL.find(b => b.id === 'journal')
-  if (!hb) hb = nextOpenBlock(BL, nowMin, isDone, b => !!(b.ritual && skip[b.ritual]) || !!b.passive)
+  // Étape du rituel : seulement si c'est l'étape en cours (ritualStepStates).
+  if (!hb) hb = nextOpenBlock(BL, nowMin, isDone, b => !!b.passive || (!!b.ritual && ritState[b.ritual] !== 'current'))
   if (!hb && nowMin >= 1140 && !closed) hb = BL.find(b => b.closing)
 
   let hero: HeroModel
@@ -456,7 +462,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
         <div className={s.rowTop}>
           <DayCard
             blocks={BL} nowMin={nowMin} nowSec={nowSec} dateTxt={dateTxt} compact={compact} trading={trading}
-            market={{ open: OPEN, close: MCLOSE, early, holiday }} isDone={isDone} skip={skip} pulseOn={pulseOn}
+            market={{ open: OPEN, close: MCLOSE, early, holiday }} isDone={isDone} ritualStates={ritState} pulseOn={pulseOn}
             toast={toast?.where === 'tl' ? toast.text : null}
             onToggle={b => {
               const done = isDone(b)
@@ -468,8 +474,9 @@ export default function Productivity({ firstName, onNavigate }: Props) {
           />
           <div className={s.col} style={{ flex: '1 1 380px' }}>
             <RitualCard
+              states={ritState}
               trading={trading} sportDay={sportDay} ritTotal={ritTotal} ritual={ritual} open={OPEN} sessionEnd={SEND} dur={dur} setDur={setDur}
-              done={ritDone} doneAt={ritDoneAt} skip={skip} nowMin={nowMin} nowSec={nowSec} pulseOn={pulseOn}
+              done={ritDone} doneAt={ritDoneAt} nowMin={nowMin} nowSec={nowSec} pulseOn={pulseOn}
               nextOpenText={holiday
                 ? `Marché US fermé pour ${holiday} : pas de session ni de journal aujourd’hui. Prochaine ouverture ${nextOpenAt}.`
                 : `Pas de session aujourd’hui : prochaine ouverture ${nextOpenAt}.`}
