@@ -12,7 +12,7 @@ import {
 } from './store'
 
 const TASK_COLS = 'id, title, category, priority, top3, planned_date, planned_min, duration_min, done, done_at, abandoned_at'
-const RITUAL_COLS = 'day, step, done, done_at, skipped'
+const RITUAL_COLS = 'day, step, done, done_at, skipped, source'
 const POST_COLS = 'day, channel, state, at_min'
 const SLOT_COLS = 'day, slot, done, done_at, channels_zeroed'
 const DAY_COLS = 'day, closed_at, score, pillar_rituals, pillar_tasks, pillar_diffusion, pillar_messages, energy, victory, moved_count, abandoned_count'

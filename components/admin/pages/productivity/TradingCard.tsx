@@ -1,14 +1,15 @@
 'use client'
 
 import type { RecoveryZone } from '@/lib/productivity/body'
-import { DEMO_INSTRUMENTS, DEMO_SESSION_RESULT, DEMO_SESSION_HEART, DEMO_WEEK_PNL } from '@/lib/productivity/demo'
-import { hm, human, groupDigits } from '@/lib/productivity/format'
+import { DEMO_INSTRUMENTS, DEMO_SESSION_RESULT, DEMO_WEEK_PNL } from '@/lib/productivity/demo'
+import { hm, human, groupDigits, capitalize } from '@/lib/productivity/format'
 import { CardFrame, DemoBadge, Icon } from './parts'
 import s from './productivity.module.css'
 
 interface Props {
   mounted: boolean
-  zone: RecoveryZone
+  /** Zone WHOOP du jour, null si la recovery n'est pas calculée. */
+  zone: RecoveryZone | null
   routineDone: boolean
   noted: boolean
   trading: boolean
@@ -20,7 +21,8 @@ interface Props {
   hrOn: boolean
   hr: number
   alertRaw: boolean
-  stressAt: string
+  /** Résumé du cœur en direct pendant la session, null sans mesure. */
+  sessionHeart: string | null
   weekIdx: number
   nextOpenText: string
   onNote: () => void
@@ -35,11 +37,11 @@ export default function TradingCard(p: Props) {
   const after = p.trading && p.nowMin >= p.sessionEnd
   const ck = prudence
     ? { dot: 'var(--color-warn)', t: 'Prudence auto · risque ÷ 2' }
-    : p.routineDone ? { dot: 'var(--color-profit)', t: 'Feu vert · risque normal' } : { dot: 'var(--pv-dim)', t: 'Pré-rempli par WHOOP · à valider' }
+    : p.routineDone ? { dot: 'var(--color-profit)', t: 'Feu vert · risque normal' } : { dot: 'var(--pv-dim)', t: 'À valider dans ta routine' }
   const hrT = p.inSession && p.hrOn ? `En direct · ${p.hr} bpm`
-    : after ? `Moy. ${DEMO_SESSION_HEART.avg} bpm · pic ${DEMO_SESSION_HEART.peak} à ${p.stressAt}`
+    : after ? (p.sessionHeart ? capitalize(p.sessionHeart) : 'Pas de mesure en direct')
       : !p.trading ? 'Pas de session aujourd’hui'
-        : p.hrOn ? `Connecté · ${p.hr} bpm` : `WHOOP à connecter avant ${hm(p.open)}`
+        : p.hrOn ? `Connecté · ${p.hr} bpm` : `Cœur en direct à connecter avant ${hm(p.open)}`
   const hrTc = p.alertRaw ? 'var(--pv-warn-light)' : p.inSession && p.hrOn ? 'var(--pv-gold-light)' : 'var(--pv-text)'
   const openT = !p.trading ? p.nextOpenText
     : p.nowMin < p.open ? `Ouverture à ${hm(p.open)}, dans ${human(p.open * 60 - p.nowSec)}`

@@ -87,6 +87,14 @@ export default function AdminDashboard() {
     else if (id !== 'terminal-marches') setActivePage(id)
   }
 
+  // Retour de la connexion WHOOP (?whoop=…) : on rouvre la page Productivité,
+  // qui affiche le message puis nettoie l'adresse.
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has('whoop')) return
+    const t = setTimeout(() => setActivePage('productivite'), 0)
+    return () => clearTimeout(t)
+  }, [])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {

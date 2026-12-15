@@ -50,6 +50,8 @@ export interface RitualRow {
   done: boolean
   done_at: string | null
   skipped: boolean
+  /** « manuel » (ou absent, anciennes lignes) : choix à la main ; « whoop » : coché par une activité WHOOP. */
+  source?: 'manuel' | 'whoop' | null
 }
 
 export interface PostRow {

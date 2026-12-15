@@ -13,12 +13,12 @@ import { dayScore, scoreTier, streakAtLeast } from '@/lib/productivity/score'
 import { placeRitual, dayRitualSteps, stateByKey, type RitualDurations, type RitualKey } from '@/lib/productivity/ritual'
 import { nextOpenBlock, nextUpcomingBlock, firstFreeSlot } from '@/lib/productivity/timeline'
 import { parseQuickAdd } from '@/lib/productivity/quick-add'
-import { recoveryZone, heartAlert, nextThreshold, type HeartSample } from '@/lib/productivity/body'
+import { heartAlert, nextThreshold } from '@/lib/productivity/body'
+import { toDaySamples, heartSeries, heartAt, heartSummary } from '@/lib/productivity/heart-rate'
+import { whoopSportHit, shouldMarkSportViaWhoop } from '@/lib/productivity/whoop'
 import type { BreathKind } from '@/lib/productivity/breath'
 import type { DiffusionState } from '@/lib/productivity/score'
-import {
-  DAY_ROUTINE_BLOCKS, DEMO_SPORT, DEMO_RECOVERY, DEMO_ZONE_METRICS, DEMO_CONNECT_MS, DEMO_STRESS, demoHeartRate,
-} from '@/lib/productivity/demo'
+import { DAY_ROUTINE_BLOCKS, DEMO_SPORT } from '@/lib/productivity/demo'
 import {
   dayKeyAt, dayDiff, shiftDay, parseDayKey, mondayOf, tasksOfDay, upcomingTasks, postStates, slotState, pastWeekBars, pastScoresNewestFirst,
   average, isClosed, putRow, restoreRow, sameRitual, samePost, sameSlot, sameDay, INBOX_CHANNELS, POST_CHANNELS,
@@ -43,6 +43,8 @@ import ClosingSheet from './ClosingSheet'
 import Reveal from '@/components/ui/Reveal'
 import { eventsOfDay } from '@/lib/productivity/calendar'
 import { useCalendar } from './useCalendar'
+import { useWhoop } from './useWhoop'
+import { useHeartRate } from './useHeartRate'
 import { Icon, CAT } from './parts'
 import s from './productivity.module.css'
 
@@ -52,8 +54,10 @@ import s from './productivity.module.css'
  * dans Supabase (lib/productivity/sync.ts) : l'écran change tout de suite,
  * l'écriture part en arrière-plan et s'annule si elle échoue.
  * Rendez-vous : Google Agenda en lecture seule (/api/admin/calendar).
+ * Corps : WHOOP (/api/admin/whoop/data, jetons côté serveur seulement) et
+ * cœur en direct en Bluetooth (rien n'est enregistré).
  * Restent en démo (lib/productivity/demo.ts, carte marquée « Démo ») :
- * WHOOP, le trading du jour, les prospects et le cap du mois.
+ * le trading du jour, les prospects et le cap du mois.
  */
 
 const COMPACT_QUERY = '(max-width: 640px)'
@@ -94,9 +98,8 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const [data, setData] = useState<ProdData | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [saveErr, setSaveErr] = useState(false)
-  const [hrOn, setHrOn] = useState(false)
-  const [hrBusy, setHrBusy] = useState(false)
   const [dismissAt, setDismissAt] = useState<number | null>(null)
+  /** Instant (ms) d'ouverture du mode focus : FC de départ de la séance. */
   const [calmAt, setCalmAt] = useState<number | null>(null)
   const [focus, setFocus] = useState<null | { kind: FocusKind }>(null)
   // Respiration imposée par le mode « 60 s » (cohérence), sans toucher au réglage.
@@ -109,7 +112,6 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const qaRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveErrTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const connectTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const userId = useRef<string | null>(null)
   /** Jour (fuseau de référence) pour lequel les données ont été lues. */
   const loadedDay = useRef<string | null>(null)
@@ -132,7 +134,6 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current)
     if (saveErrTimer.current) clearTimeout(saveErrTimer.current)
-    if (connectTimer.current) clearTimeout(connectTimer.current)
   }, [])
 
   // ─── Lecture (au chargement, au retour sur l'onglet, au changement de jour) ──
@@ -179,11 +180,39 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     if (dayNow && loadedDay.current && dayNow !== loadedDay.current) void load()
   }, [dayNow, load])
 
+  // ─── WHOOP et cœur en direct ──────────────────────────────────────
+  // WHOOP lit la journée depuis minuit (fuseau de la page), une fois les réglages lus.
+  const whoopSince = data && dayNow ? zonedToInstant(parseDayKey(dayNow), 0, tzNow).toISOString() : null
+  const whoop = useWhoop(whoopSince)
+  const heart = useHeartRate()
+  const whoopWorkouts = whoop.state.status === 'ok' ? whoop.state.workouts : null
+
   const showToast = useCallback((where: ToastWhere, text: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current)
     setToast({ where, text })
     toastTimer.current = setTimeout(() => setToast(null), 3200)
   }, [])
+
+  // Retour de WHOOP (?whoop=ok|refus|erreur|config) : un message, puis l'adresse est nettoyée.
+  const [whoopReturn] = useState(() => (typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('whoop')))
+  const whoopToastDone = useRef(false)
+  useEffect(() => {
+    if (!whoopReturn) return
+    const url = new URL(window.location.href)
+    if (url.searchParams.has('whoop')) {
+      url.searchParams.delete('whoop')
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+    }
+    if (!data || whoopToastDone.current) return
+    const msg = WHOOP_RETURN[whoopReturn]
+    if (!msg) return
+    const t = setTimeout(() => {
+      whoopToastDone.current = true
+      showToast('hero', msg)
+    }, 0)
+    return () => clearTimeout(t)
+  }, [whoopReturn, data, showToast])
+
 
   /**
    * Écriture optimiste : l'écran a déjà changé ; si l'écriture échoue,
@@ -202,6 +231,32 @@ export default function Productivity({ firstName, onNavigate }: Props) {
       .finally(() => { pending.current-- })
   }, [])
 
+  // Sport du rituel via WHOOP : activité d'au moins 20 min aujourd'hui avant
+  // l'ouverture US, et seulement si le sport n'a pas encore de ligne ce jour-là
+  // (un choix manuel, coché ou décoché, gagne toujours).
+  const whoopMarked = useRef<string | null>(null)
+  useEffect(() => {
+    if (!data || !dayNow || !whoopWorkouts || whoopMarked.current === dayNow) return
+    const day = parseDayKey(dayNow)
+    const sportToday = isTradingDay(day) || (isWeekday(day) && !!usHoliday(day))
+    if (!sportToday) return
+    const tz = data.settings.home_tz
+    const hit = whoopSportHit(whoopWorkouts, dayNow, tz, usMarketTimes(day, tz).open)
+    const old = data.rituals.find(r => r.day === dayNow && r.step === 'sport')
+    if (!hit || !shouldMarkSportViaWhoop(old, hit)) return
+    const row: RitualRow = { day: dayNow, step: 'sport', done: true, done_at: hit, skipped: false, source: 'whoop' }
+    const t = setTimeout(() => {
+      if (!userId.current) return
+      const uidNow = userId.current
+      whoopMarked.current = dayNow
+      setData(d => (d ? { ...d, rituals: putRow(d.rituals, row, sameRitual) } : d))
+      persist(() => saveRitual(supabase, uidNow, row), () => {
+        setData(d => (d ? { ...d, rituals: restoreRow(d.rituals, row, undefined, sameRitual) } : d))
+      })
+    }, 0)
+    return () => clearTimeout(t)
+  }, [data, dayNow, whoopWorkouts, persist, supabase])
+
   const overlayOpen = !!focus || !!closing
   // Sans type précisé (bouton « Mode focus », touche F), le moment décide :
   // méditation du rituel avant la session, respiration 60 s pendant, méditation libre sinon.
@@ -211,7 +266,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     const day = { y: p.y, m: p.m, d: p.d }
     const mt = usMarketTimes(day, focusCtx.current.tz)
     const k = kind ?? pickFocusKind({ trading: isTradingDay(day), nowMin: p.h * 60 + p.mi + p.s / 60, open: mt.open, sessionEnd: mt.sessionEnd, medDone: focusCtx.current.medDone })
-    setCalmAt(p.h * 3600 + p.mi * 60 + p.s)
+    setCalmAt(Date.now())
     setBreathOverride(k === 'quick' ? 'coherence' : null)
     setFocus({ kind: k })
   }, [now])
@@ -326,17 +381,29 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const dateTxt = dateLabel(p.weekday, p.d, p.m)
 
   // ─── Corps ────────────────────────────────────────────────────────
-  const recovery = DEMO_RECOVERY
-  const zone = recoveryZone(recovery)
-  const zm = DEMO_ZONE_METRICS[zone]
-  const rest = zm.rest
-  const hrAt = (t: number) => demoHeartRate(t, { rest, open: OPEN, sessionEnd: SEND, calmAt })
-  const hr = hrAt(nowSec)
-  const alertSamples: HeartSample[] = []
-  for (let k = 180; k >= 0; k -= 10) alertSamples.push({ t: nowSec - k, bpm: hrAt(nowSec - k) })
-  const alert = heartAlert({ samples: alertSamples, now: nowSec, rest, delta: thr, inSession, connected: hrOn, dismissedAt: dismissAt })
-  const hrSeries = Array.from({ length: 90 }, (_, i) => hrAt(nowSec - (89 - i) * 2))
-  const stressAt = hm(OPEN + DEMO_STRESS.from + 5)
+  const whoopOk = whoop.state.status === 'ok' ? whoop.state : null
+  const zone = whoopOk?.recovery.state === 'scored' ? whoopOk.recovery.zone : null
+  // Base de l'alerte stress : FC au repos WHOOP du jour, sinon 52.
+  const restWhoop = whoopOk?.recovery.restingHr ?? null
+  const rest = restWhoop ?? 52
+  const hrOn = heart.status === 'on'
+  const nowMs = now.getTime()
+  const hr = heart.bpm ?? rest
+  const alert = heartAlert({ samples: toDaySamples(heart.samples, nowMs, nowSec), now: nowSec, rest, delta: thr, inSession, connected: hrOn, dismissedAt: dismissAt })
+  const atLeast2 = (xs: number[]) => (xs.length > 1 ? xs : [hr, hr])
+  const hrSeries = atLeast2(heartSeries(heart.samples, nowMs, 90, 2))
+  // Mesure en direct pendant la session du jour (seulement si le bracelet était connecté).
+  const sessionHeart = trading
+    ? heartSummary(heart.samples, zonedToInstant(today, OPEN, tz).getTime(), zonedToInstant(today, SEND, tz).getTime())
+    : null
+  const sessionHeartTxt = sessionHeart ? `moyenne ${sessionHeart.avg} bpm, pic à ${sessionHeart.peak} à ${hmAt(new Date(sessionHeart.peakMs).toISOString())}` : null
+  // Plus grosse activité WHOOP du jour, sous « Effort du jour ».
+  const topWorkout = (whoopOk?.workouts ?? [])
+    .filter(w => dayKeyAt(new Date(w.start), tz) === todayK)
+    .reduce<NonNullable<typeof whoopOk>['workouts'][number] | null>((a, w) => (!a || (w.strain ?? 0) > (a.strain ?? 0) ? w : a), null)
+  const strainSub = topWorkout
+    ? `dont ${topWorkout.sport}${topWorkout.strain != null ? ` ${topWorkout.strain.toFixed(1).replace('.', ',')}` : ''} à ${hmAt(topWorkout.start)}`
+    : 'aucune activité enregistrée'
 
   // ─── Tâches et blocs ──────────────────────────────────────────────
   const prioOf = (n: number): 0 | 1 | 2 => (n >= 2 ? 2 : n >= 1 ? 1 : 0)
@@ -364,12 +431,13 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const rit = Object.fromEntries(RITUAL_KEYS.map(k => [k, !!ritRow(k)?.done])) as Record<RitualKey, boolean>
   const skip = Object.fromEntries(RITUAL_KEYS.map(k => [k, !!ritRow(k)?.skipped])) as Record<RitualKey, boolean>
   const ritDoneAt: Partial<Record<RitualKey, string>> = Object.fromEntries(
-    ritRows.filter(r => r.done && r.done_at).map(r => [r.step, hmAt(r.done_at!)]))
+    ritRows.filter(r => r.done && r.done_at).map(r => [r.step, `${hmAt(r.done_at!)}${r.source === 'whoop' ? ' · via WHOOP' : ''}`]))
+  const sportViaWhoop = !!ritRow('sport')?.done && ritRow('sport')?.source === 'whoop'
   focusCtx.current = { tz, medDone: rit.med }
 
   const BL: DayBlock[] = []
   if (sportDay) {
-    BL.push({ id: 'sport', cat: 'corps', icon: 'padel', title: DEMO_SPORT.title, note: `effort ${DEMO_SPORT.effort} · avant la 1re session`, s: ritual.sport.s, e: ritual.sport.e, ritual: 'sport' })
+    BL.push({ id: 'sport', cat: 'corps', icon: 'padel', title: DEMO_SPORT.title, note: sportViaWhoop ? 'via WHOOP · avant la 1re session' : 'avant la 1re session', s: ritual.sport.s, e: ritual.sport.e, ritual: 'sport', whoop: sportViaWhoop })
   }
   if (trading && sessionRitual) {
     BL.push({ id: 'med', cat: 'corps', icon: 'med', title: 'Méditation', note: 'respiration carrée', s: sessionRitual.med.s, e: sessionRitual.med.e, ritual: 'med' })
@@ -424,12 +492,12 @@ export default function Productivity({ firstName, onNavigate }: Props) {
 
   const setRit = (k: RitualKey, v: boolean) => {
     const old = ritRow(k)
-    const row: RitualRow = { day: todayK, step: k, done: v, done_at: v ? new Date().toISOString() : null, skipped: v ? false : old?.skipped ?? false }
+    const row: RitualRow = { day: todayK, step: k, done: v, done_at: v ? new Date().toISOString() : null, skipped: v ? false : old?.skipped ?? false, source: 'manuel' }
     saveRow('rituals', row, sameRitual, () => saveRitual(supabase, uid(), row))
   }
   const skipRit = (k: RitualKey) => {
     const old = ritRow(k)
-    const row: RitualRow = { day: todayK, step: k, done: old?.done ?? false, done_at: old?.done_at ?? null, skipped: true }
+    const row: RitualRow = { day: todayK, step: k, done: old?.done ?? false, done_at: old?.done_at ?? null, skipped: true, source: 'manuel' }
     saveRow('rituals', row, sameRitual, () => saveRitual(supabase, uid(), row))
   }
   const markTask = (id: string, v: boolean) => patchTasks([id], doneTaskPatch(v, new Date()))
@@ -500,7 +568,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     else if (b.session) h = { title: 'Session US · NQ / YM', desc: 'Live Discord avec la communauté. Tes setups validés, ta perte max respectée, rien d’autre.', primary: { label: 'Rejoindre le live', icon: 'ext', run: () => showToast('hero', 'Ouverture de Discord…') } }
     else if (b.ritual === 'journal') h = {
       title: 'Note ta session',
-      desc: `Session terminée depuis ${Math.max(1, Math.round(nowMin - SEND))} min. Ton WHOOP a vu un pic à 98 bpm à ${stressAt} : note ce qui s’est passé pendant que c’est frais.`,
+      desc: `Session terminée depuis ${Math.max(1, Math.round(nowMin - SEND))} min.${sessionHeartTxt ? ` Cœur en direct : ${sessionHeartTxt}.` : ''} Note ce qui s’est passé pendant que c’est frais.`,
       primary: { label: 'Noter ma session', icon: 'journal', run: noteSession },
       secondary: { label: 'Ouvrir le dashboard trading', run: openTrading },
     }
@@ -613,10 +681,8 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   }
 
   // ─── WHOOP ────────────────────────────────────────────────────────
-  const connect = () => {
-    if (hrBusy) return
-    setHrBusy(true)
-    connectTimer.current = setTimeout(() => { setHrBusy(false); setHrOn(true) }, DEMO_CONNECT_MS)
+  const disconnectWhoop = () => {
+    void whoop.disconnect().then(ok => showToast('hero', ok ? 'WHOOP déconnecté : tes accès sont effacés.' : 'Déconnexion WHOOP impossible pour l’instant. Réessaie.'))
   }
 
   // ─── Diffusion ────────────────────────────────────────────────────
@@ -743,16 +809,25 @@ export default function Productivity({ firstName, onNavigate }: Props) {
         </div>
 
         <BodyCard
-          restDay={!trading} recovery={recovery} zone={zone} metrics={zm} mounted={mounted}
-          hr={hr} hrSeries={hrSeries} hrOn={hrOn} hrBusy={hrBusy} alertRaw={alert.raw} threshold={alert.threshold} delta={thr}
-          pulseOn={pulseOn} rest={rest}
-          idleText={!trading
-            ? `Pas de session aujourd’hui. Avant la prochaine ouverture (${nextOpenAt}), connecte ton bracelet : pendant la session, ta fréquence cardiaque s’affiche ici en direct.`
-            : nowMin < OPEN
-            ? `Connecte ton bracelet avant ${hm(OPEN)} : pendant la session, ta fréquence cardiaque s’affiche ici en direct, et tu es prévenu si elle s’emballe.`
-            : nowMin < SEND ? 'Connecte ton bracelet pour suivre ta fréquence cardiaque pendant la session.'
-              : `Session terminée. Ce matin : moyenne 81 bpm, pic à 98 à ${stressAt}.`}
-          onConnect={connect} onDisconnect={() => setHrOn(false)} onCycleThreshold={() => saveSet({ stress_threshold: nextThreshold(thr) })}
+          restDay={!trading} mounted={mounted} pulseOn={pulseOn}
+          whoop={whoop.state}
+          syncedAt={whoopOk ? hmAt(whoopOk.syncedAt) : null}
+          strainSub={strainSub}
+          onWhoopDisconnect={disconnectWhoop}
+          heart={{
+            status: heart.status, hr, series: hrSeries, alertRaw: alert.raw, threshold: alert.threshold, delta: thr,
+            rest, restFromWhoop: restWhoop != null,
+            idleText: !trading
+              ? `Pas de session aujourd’hui. Avant la prochaine ouverture (${nextOpenAt}), connecte ton bracelet : pendant la session, ta fréquence cardiaque s’affiche ici en direct.`
+              : nowMin < OPEN
+              ? `Connecte ton bracelet avant ${hm(OPEN)} : pendant la session, ta fréquence cardiaque s’affiche ici en direct, et tu es prévenu si elle s’emballe.`
+              : nowMin < SEND ? 'Connecte ton bracelet pour suivre ta fréquence cardiaque pendant la session.'
+                : sessionHeartTxt ? `Session terminée. Cœur en direct : ${sessionHeartTxt}.` : 'Session terminée. Connecte ton bracelet avant la prochaine session pour suivre ta fréquence cardiaque en direct.',
+            onConnect: () => { void heart.connect() },
+            onReconnect: () => { void heart.reconnect() },
+            onDisconnect: heart.disconnect,
+            onCycleThreshold: () => saveSet({ stress_threshold: nextThreshold(thr) }),
+          }}
         />
 
         <div className={s.rowTop}>
@@ -828,7 +903,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
           <TradingCard
             mounted={mounted} zone={zone} routineDone={ritDone.routine} noted={journalDone} trading={trading}
             nowMin={nowMin} nowSec={nowSec} open={OPEN} sessionEnd={SEND} inSession={inSession}
-            hrOn={hrOn} hr={hr} alertRaw={alert.raw} stressAt={stressAt} weekIdx={weekIdx}
+            hrOn={hrOn} hr={hr} alertRaw={alert.raw} sessionHeart={sessionHeartTxt} weekIdx={weekIdx}
             nextOpenText={holiday ? `Fermé (${holiday}) · ouverture ${nextOpenAt}` : `Marché fermé · ouverture ${nextOpenAt}`}
             onNote={noteSession} onOpenTrading={openTrading}
           />
@@ -838,8 +913,8 @@ export default function Productivity({ firstName, onNavigate }: Props) {
       {focus && (
         <FocusOverlay
           kind={focus.kind} totalSec={focus.kind === 'quick' ? 60 : dur.med * 60} breath={breath} setBreath={setBreath}
-          hrOn={hrOn} hr={hr} hrStart={calmAt != null ? hrAt(calmAt) : hr}
-          hrSeries={Array.from({ length: 30 }, (_, i) => hrAt(nowSec - (29 - i) * 2))}
+          hrOn={hrOn} hr={hr} hrStart={(calmAt != null ? heartAt(heart.samples, calmAt) : null) ?? hr}
+          hrSeries={atLeast2(heartSeries(heart.samples, nowMs, 30, 2))}
           nextText={focusNext ? `Ensuite : ${lowerFirst(focusNext.title)} à ${hm(focusNext.s)}${trading && nowMin < OPEN && !focusNext.session ? ` · ouverture US à ${hm(OPEN)}` : ''}` : null}
           onClose={() => { setFocus(null); setBreathOverride(null) }}
           onFinish={() => {
@@ -885,6 +960,14 @@ export default function Productivity({ firstName, onNavigate }: Props) {
 }
 
 const GOOGLE_CALENDAR_DAY = 'https://calendar.google.com/calendar/r/day'
+
+/** Message au retour de la connexion WHOOP (/api/admin/whoop/callback). */
+const WHOOP_RETURN: Record<string, string> = {
+  ok: 'WHOOP connecté.',
+  refus: 'Connexion WHOOP annulée.',
+  erreur: 'Connexion WHOOP impossible pour l’instant. Réessaie.',
+  config: 'WHOOP n’est pas encore configuré sur le serveur.',
+}
 
 function openLink(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer')
