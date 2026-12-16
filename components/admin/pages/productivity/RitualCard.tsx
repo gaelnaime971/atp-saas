@@ -31,6 +31,25 @@ interface Props {
   actions: Record<StepKey, () => void>
 }
 
+export interface RitualStepItem { k: StepKey; icon: string; title: string; short: string; s: number; d: number }
+
+/**
+ * Étapes du rituel du jour (sport, méditation, routine, session, journal).
+ * Jour férié : le sport seul. Partagé par la carte Rituel et le cockpit.
+ */
+export function ritualStepList(ritual: DayRitual, dur: RitualDurations, sportDay: boolean, open: number, sessionEnd: number): RitualStepItem[] {
+  const sr = ritual.sessions[0]
+  const sportStep: RitualStepItem = { k: 'sport', icon: 'padel', title: 'Sport · padel', short: 'Sport', s: ritual.sport.s, d: dur.sport }
+  if (!sr) return sportDay ? [sportStep] : []
+  return [
+    sportStep,
+    { k: 'med', icon: 'med', title: 'Méditation', short: 'Méditation', s: sr.med.s, d: dur.med },
+    { k: 'routine', icon: 'routine', title: 'Routine pré-marché', short: 'Routine', s: sr.routine.s, d: dur.routine },
+    { k: 'session', icon: 'session', title: 'Session US · NQ / YM', short: 'Session', s: open, d: sessionEnd - open },
+    { k: 'journal', icon: 'journal', title: 'Journal de session', short: 'Journal', s: sessionEnd + 10, d: 15 },
+  ]
+}
+
 const ACT: Record<StepKey, { l: string; i: string }> = {
   sport: { l: 'C’est fait', i: 'check' },
   med: { l: 'Commencer', i: 'play' },
@@ -42,15 +61,8 @@ const ACT: Record<StepKey, { l: string; i: string }> = {
 export default function RitualCard(p: Props) {
   const [setOpen, setSetOpen] = useState(false)
   const sr = p.ritual.sessions[0]
-  const sportStep = { k: 'sport' as StepKey, icon: 'padel', title: 'Sport · padel', s: p.ritual.sport.s, d: p.dur.sport }
   // Jour férié : le sport reste, méditation, routine, session et journal disparaissent.
-  const steps: { k: StepKey; icon: string; title: string; s: number; d: number }[] = !sr ? (p.sportDay ? [sportStep] : []) : [
-    sportStep,
-    { k: 'med', icon: 'med', title: 'Méditation', s: sr.med.s, d: p.dur.med },
-    { k: 'routine', icon: 'routine', title: 'Routine pré-marché', s: sr.routine.s, d: p.dur.routine },
-    { k: 'session', icon: 'session', title: 'Session US · NQ / YM', s: p.open, d: p.sessionEnd - p.open },
-    { k: 'journal', icon: 'journal', title: 'Journal de session', s: p.sessionEnd + 10, d: 15 },
-  ]
+  const steps = ritualStepList(p.ritual, p.dur, p.sportDay, p.open, p.sessionEnd)
   const ritCount = (['sport', 'med', 'routine', 'journal'] as const).filter(k => p.done[k]).length
 
   const stepper = (key: keyof RitualDurations, label: string, hint: string) => {

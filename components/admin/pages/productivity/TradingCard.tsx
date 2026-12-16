@@ -6,8 +6,7 @@ import { hm, human, groupDigits, capitalize } from '@/lib/productivity/format'
 import { CardFrame, DemoBadge, Icon } from './parts'
 import s from './productivity.module.css'
 
-interface Props {
-  mounted: boolean
+export interface TradingInput {
   /** Zone WHOOP du jour, null si la recovery n'est pas calculée. */
   zone: RecoveryZone | null
   routineDone: boolean
@@ -25,13 +24,21 @@ interface Props {
   sessionHeart: string | null
   weekIdx: number
   nextOpenText: string
+}
+
+interface Props extends TradingInput {
+  mounted: boolean
   onNote: () => void
   onOpenTrading: () => void
 }
 
-const money = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${groupDigits(Math.abs(v))} $`
+export const money = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${groupDigits(Math.abs(v))} $`
 
-export default function TradingCard(p: Props) {
+/**
+ * Contenu de la carte Trading du jour (check-in, session, cœur, résultat,
+ * semaine). Partagé par la carte de la page et le cockpit.
+ */
+export function tradingView(p: TradingInput) {
   // Zone rouge WHOOP : prudence automatique (lib/productivity/body · forcesPrudence).
   const prudence = p.zone === 'rouge'
   const after = p.trading && p.nowMin >= p.sessionEnd
@@ -58,6 +65,11 @@ export default function TradingCard(p: Props) {
     return { d, v, isToday }
   })
   const weekSum = week.reduce((a, x) => a + (x.v ?? 0), 0)
+  return { prudence, after, ck, hrT, hrTc, openT, res, week, weekSum }
+}
+
+export default function TradingCard(p: Props) {
+  const { after, ck, hrT, hrTc, openT, res, week, weekSum } = tradingView(p)
 
   return (
     <CardFrame delay={640} flex="1 1 300px" id="pv-trade" style={{ gap: 12 }}>

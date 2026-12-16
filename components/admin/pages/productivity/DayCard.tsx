@@ -29,6 +29,31 @@ interface Props {
   /** État de l'agenda Google et rendez-vous sur la journée entière. */
   calendar: { status: 'loading' | 'ok' | 'not-configured' | 'unavailable'; syncedAt: string | null; names: string[] }
   allDay: { id: string; title: string; note: string | null }[]
+  /** Ouvre avec les blocs passés affichés (panneau « Journée » du cockpit). */
+  defaultShowPast?: boolean
+}
+
+/** Bloc qu'on coche : étape du rituel ou tâche. */
+export const blockCheckable = (b: DayBlock) => !!(b.ritual || b.taskId)
+
+/**
+ * Aspect d'un bloc de la frise (en cours, passé, remplissage, étiquette).
+ * Partagé par la carte Journée et le cockpit.
+ */
+export function blockLook(b: DayBlock, now: number, done: boolean, missed: boolean) {
+  const isPast = b.e <= now
+  const cur = b.s <= now && now < b.e
+  const fill = cur ? Math.round(((now - b.s) / (b.e - b.s)) * 100) : isPast ? 100 : 0
+  const tag = cur ? 'EN COURS' : missed ? 'PAS FAIT' : b.top ? 'TOP 3' : b.meet ? 'GOOGLE' : b.whoop && done ? 'WHOOP' : ''
+  const tagC = cur || b.top ? 'var(--pv-gold-light)' : missed ? 'var(--pv-warn-light)' : b.whoop ? 'var(--color-cat-corps)' : 'var(--color-cat-business)'
+  const tagBg = cur || b.top ? 'rgba(var(--pv-gold-rgb), 0.12)' : missed ? 'rgba(var(--color-warn-rgb), 0.12)' : b.whoop ? 'rgba(var(--color-cat-corps-rgb), 0.12)' : 'rgba(var(--color-cat-business-rgb), 0.1)'
+  return { isPast, cur, fill, tag, tagC, tagBg }
+}
+
+/** Action d'un bloc à venir : visio, live, créneau messages. null sinon. */
+export function blockAction(b: DayBlock, now: number): { label: string; icon: string } | null {
+  if (b.e <= now || !((b.meet && b.link) || b.session || b.slot !== undefined)) return null
+  return b.meet ? { label: 'Rejoindre', icon: 'video' } : b.session ? { label: 'Live', icon: 'ext' } : { label: 'Messages', icon: 'inbox' }
 }
 
 const CANDLES = (() => {
@@ -46,10 +71,10 @@ const CANDLES = (() => {
 const line = (past: boolean) => `2px ${past ? 'solid' : 'dashed'} ${past ? 'rgba(var(--pv-gold-rgb), 0.55)' : '#2f2f36'}`
 
 export default function DayCard(p: Props) {
-  const [showPast, setShowPast] = useState(false)
+  const [showPast, setShowPast] = useState(!!p.defaultShowPast)
   const [showAll, setShowAll] = useState(false)
   const now = p.nowMin
-  const checkable = (b: DayBlock) => !!(b.ritual || b.taskId)
+  const checkable = blockCheckable
   const past = p.blocks.filter(b => b.e <= now)
   const pastChk = past.filter(checkable)
   const visAll = showPast ? p.blocks : p.blocks.filter(b => b.e > now)
@@ -59,14 +84,10 @@ export default function DayCard(p: Props) {
 
   const blockRow = (b: DayBlock) => {
     const done = p.isDone(b)
-    const isPast = b.e <= now
-    const cur = b.s <= now && now < b.e
     const missed = blockMissed(b, now, done, b.ritual ? p.ritualStates[b.ritual] : undefined)
-    const fill = cur ? Math.round(((now - b.s) / (b.e - b.s)) * 100) : isPast ? 100 : 0
-    const tag = cur ? 'EN COURS' : missed ? 'PAS FAIT' : b.top ? 'TOP 3' : b.meet ? 'GOOGLE' : b.whoop && done ? 'WHOOP' : ''
-    const tagC = cur || b.top ? 'var(--pv-gold-light)' : missed ? 'var(--pv-warn-light)' : b.whoop ? 'var(--color-cat-corps)' : 'var(--color-cat-business)'
-    const tagBg = cur || b.top ? 'rgba(var(--pv-gold-rgb), 0.12)' : missed ? 'rgba(var(--color-warn-rgb), 0.12)' : b.whoop ? 'rgba(var(--color-cat-corps-rgb), 0.12)' : 'rgba(var(--color-cat-business-rgb), 0.1)'
-    const hasAct = !p.compact && !isPast && !!((b.meet && b.link) || b.session || b.slot !== undefined)
+    const { isPast, cur, fill, tag, tagC, tagBg } = blockLook(b, now, done, missed)
+    const act = blockAction(b, now)
+    const hasAct = !p.compact && !!act
     const icon = b.icon || CAT[b.cat].icon
     return (
       <div key={b.id} className={s.blockRow} style={{ opacity: isPast && !missed ? 0.55 : 1 }}>
@@ -104,8 +125,8 @@ export default function DayCard(p: Props) {
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, paddingTop: 2 }}>
           {hasAct && (
             <button type="button" className={s.chip} style={{ borderRadius: 12, gap: 6 }} onClick={() => p.onAction(b)}>
-              <Icon name={b.meet ? 'video' : b.session ? 'ext' : 'inbox'} size={14} />
-              {b.meet ? 'Rejoindre' : b.session ? 'Live' : 'Messages'}
+              <Icon name={act!.icon} size={14} />
+              {act!.label}
             </button>
           )}
           {checkable(b) && (

@@ -26,6 +26,18 @@ interface Props {
 
 const ANG = [0, 45, 90, 135, 180, 225, 270, 315]
 
+/** Ce que l'ajout rapide a compris (jour, heure, catégorie…). Partagé avec le cockpit. */
+export function qaChips(pz: ParsedTask | null): { icon: string; t: string; c: string }[] {
+  if (!pz) return []
+  return [
+    { icon: 'calendar', t: pz.day ? (pz.day === 1 ? 'Demain' : pz.dayLabel) : 'Aujourd’hui', c: 'var(--pv-text-2)' },
+    pz.at !== null ? { icon: 'clock', t: hm(pz.at), c: 'var(--pv-text-2)' } : null,
+    { icon: 'dot', t: CAT[pz.cat].label, c: catColor(pz.cat) },
+    pz.prio ? { icon: 'flag', t: pz.prio > 1 ? 'Urgent' : 'Important', c: 'var(--pv-warn-light)' } : null,
+    pz.top ? { icon: 'star', t: 'Top 3', c: 'var(--pv-gold-light)' } : null,
+  ].filter((x): x is { icon: string; t: string; c: string } => !!x)
+}
+
 export default function TasksCard({ inputRef, ...p }: Props) {
   const [burst, setBurst] = useState<{ id: string; go: boolean } | null>(null)
   const timers = useRef<ReturnType<typeof setTimeout>[]>([])
@@ -114,14 +126,7 @@ export default function TasksCard({ inputRef, ...p }: Props) {
     { key: 'avenir', label: 'À venir', n: later.length },
     { key: 'faites', label: 'Faites', n: doneToday.length },
   ]
-  const pz = p.parsed
-  const chips = pz ? [
-    { icon: 'calendar', t: pz.day ? (pz.day === 1 ? 'Demain' : pz.dayLabel) : 'Aujourd’hui', c: 'var(--pv-text-2)' },
-    pz.at !== null ? { icon: 'clock', t: hm(pz.at), c: 'var(--pv-text-2)' } : null,
-    { icon: 'dot', t: CAT[pz.cat].label, c: catColor(pz.cat) },
-    pz.prio ? { icon: 'flag', t: pz.prio > 1 ? 'Urgent' : 'Important', c: 'var(--pv-warn-light)' } : null,
-    pz.top ? { icon: 'star', t: 'Top 3', c: 'var(--pv-gold-light)' } : null,
-  ].filter((x): x is { icon: string; t: string; c: string } => !!x) : []
+  const chips = qaChips(p.parsed)
 
   return (
     <CardFrame delay={400} id="pv-tasks" style={{ gap: 14 }}>

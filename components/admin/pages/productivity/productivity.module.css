@@ -3,7 +3,8 @@
    tokens globaux : ils restent locaux à la page (--pv-*), nommés par rôle. */
 
 .page,
-.overlay {
+.overlay,
+.cockpit {
   --pv-card: var(--color-surface-1);
   --pv-inset: #0d0d10;
   --pv-chip: #16161a;
@@ -214,7 +215,7 @@
 
 /* ─── Accessibilité : pas d'animation si l'OS le demande ── */
 @media (prefers-reduced-motion: reduce) {
-  .page *, .overlay * { transition: none !important; animation: none !important; }
+  .page *, .overlay *, .cockpit * { transition: none !important; animation: none !important; }
 }
 
 /* ─── Écriture refusée : message discret, annulé à l'écran ─── */

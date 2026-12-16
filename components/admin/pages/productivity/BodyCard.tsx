@@ -6,7 +6,7 @@ import type { WhoopState } from './useWhoop'
 import { CardFrame, Icon } from './parts'
 import s from './productivity.module.css'
 
-const ZONE: Record<RecoveryZone, { label: string; c: string; t: string; soft: string; title: string; advice: string }> = {
+export const ZONE: Record<RecoveryZone, { label: string; c: string; t: string; soft: string; title: string; advice: string }> = {
   vert: { label: 'Zone verte', c: 'var(--color-profit)', t: 'var(--pv-profit-light)', soft: 'rgba(var(--color-profit-rgb), 0.12)', title: 'Prêt pour la session', advice: 'Ton corps a bien récupéré : trade ton plan normalement.' },
   jaune: { label: 'Zone jaune', c: 'var(--color-warn)', t: 'var(--pv-warn-light)', soft: 'rgba(var(--color-warn-rgb), 0.12)', title: 'Récupération moyenne', advice: 'Reste sur tes meilleurs setups et coupe tôt si ça ne vient pas.' },
   rouge: { label: 'Zone rouge', c: 'var(--color-loss)', t: 'var(--pv-loss-light)', soft: 'rgba(var(--color-loss-rgb), 0.12)', title: 'Corps à plat aujourd’hui', advice: 'Journée à risque réduit : tes meilleurs setups seulement, taille divisée par 2.' },
@@ -16,6 +16,30 @@ export const HEART_UNSUPPORTED = 'Cœur en direct : disponible sur Chrome, ordin
 
 const fmtNum = (v: number, d = 1) => v.toFixed(d).replace('.', ',')
 const fmtDur = (min: number) => `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`
+
+type WhoopOk = Extract<WhoopState, { status: 'ok' }>
+
+/** Les 4 tuiles WHOOP (VFC, FC au repos, sommeil, effort). Partagé avec le cockpit. */
+export function whoopMetrics(w: WhoopOk, strainSub: string) {
+  const rec = w.recovery
+  const dash = '—'
+  return [
+    { icon: 'pulse', k: 'VFC', v: rec.hrvMs != null ? String(rec.hrvMs) : dash, u: rec.hrvMs != null ? 'ms' : '', sub: 'nuit dernière' },
+    { icon: 'heart', k: 'FC AU REPOS', v: rec.restingHr != null ? String(rec.restingHr) : dash, u: rec.restingHr != null ? 'bpm' : '', sub: 'base de l’alerte stress' },
+    { icon: 'moon', k: 'SOMMEIL', v: w.sleep?.durationMin != null ? fmtDur(w.sleep.durationMin) : dash, u: '', sub: w.sleep?.performance != null ? `Performance ${w.sleep.performance} %` : 'pas encore calculé' },
+    { icon: 'bolt', k: 'EFFORT DU JOUR', v: w.strain != null ? fmtNum(w.strain) : dash, u: w.strain != null ? '/21' : '', sub: strainSub },
+  ]
+}
+
+/** Pastille d'état du cœur en direct (texte et couleur). Partagé avec le cockpit. */
+export function heartLook(status: HeartStatus, alertRaw: boolean) {
+  const on = status === 'on'
+  const busy = status === 'connecting'
+  const c = busy ? 'var(--pv-gold-light)' : status === 'lost' ? 'var(--pv-warn-light)' : !on ? 'var(--pv-muted)' : alertRaw ? 'var(--pv-warn-light)' : 'var(--pv-gold)'
+  const t = busy ? 'Connexion…' : status === 'lost' ? 'Connexion perdue' : status === 'unsupported' ? 'Indisponible ici' : !on ? 'Non connecté' : alertRaw ? 'Signal de stress' : 'Connecté'
+  const halo = alertRaw ? 'rgba(var(--color-warn-rgb), 0.25)' : 'rgba(var(--pv-gold-rgb), 0.22)'
+  return { on, busy, c, t, halo }
+}
 
 interface Props {
   /** Pas de session aujourd'hui (week-end ou férié US). */
@@ -28,32 +52,41 @@ interface Props {
   /** Ligne sous l'effort du jour (plus grosse activité du jour). */
   strainSub: string
   onWhoopDisconnect: () => void
-  heart: {
-    status: HeartStatus
-    hr: number
-    series: number[]
-    alertRaw: boolean
-    threshold: number
-    delta: number
-    rest: number
-    /** Repos donné par WHOOP aujourd'hui (sinon valeur par défaut). */
-    restFromWhoop: boolean
-    idleText: string
-    onConnect: () => void
-    onReconnect: () => void
-    onDisconnect: () => void
-    onCycleThreshold: () => void
-  }
+  heart: BodyHeart
+}
+
+/** Cœur en direct : état, mesures et actions (partagé avec le cockpit). */
+export interface BodyHeart {
+  status: HeartStatus
+  hr: number
+  series: number[]
+  alertRaw: boolean
+  threshold: number
+  delta: number
+  rest: number
+  /** Repos donné par WHOOP aujourd'hui (sinon valeur par défaut). */
+  restFromWhoop: boolean
+  idleText: string
+  onConnect: () => void
+  onReconnect: () => void
+  onDisconnect: () => void
+  onCycleThreshold: () => void
+}
+
+/** Titre de la carte Corps (zone WHOOP du jour). Partagé avec le cockpit. */
+export function bodyTitle(whoop: WhoopState, restDay: boolean) {
+  const w = whoop.status === 'ok' ? whoop : null
+  const rec = w?.recovery ?? null
+  const zone = rec?.state === 'scored' ? rec.zone : null
+  const z = zone ? ZONE[zone] : null
+  return !w ? 'Corps'
+    : rec?.state === 'pending' ? 'Recovery en cours de calcul'
+      : z ? (restDay && zone === 'vert' ? 'Bien récupéré' : z.title) : 'Corps'
 }
 
 export default function BodyCard(p: Props) {
   const w = p.whoop.status === 'ok' ? p.whoop : null
-  const rec = w?.recovery ?? null
-  const zone = rec?.state === 'scored' ? rec.zone : null
-  const z = zone ? ZONE[zone] : null
-  const title = !w ? 'Corps'
-    : rec?.state === 'pending' ? 'Recovery en cours de calcul'
-      : z ? (p.restDay && zone === 'vert' ? 'Bien récupéré' : z.title) : 'Corps'
+  const title = bodyTitle(p.whoop, p.restDay)
 
   return (
     <CardFrame delay={200} id="pv-body">
@@ -105,17 +138,11 @@ function WhoopEmpty({ state }: { state: WhoopState['status'] }) {
   )
 }
 
-function WhoopToday({ w, mounted, strainSub }: { w: Extract<WhoopState, { status: 'ok' }>; mounted: boolean; strainSub: string }) {
+function WhoopToday({ w, mounted, strainSub }: { w: WhoopOk; mounted: boolean; strainSub: string }) {
   const rec = w.recovery
   const z = rec.state === 'scored' && rec.zone ? ZONE[rec.zone] : null
   const C = 2 * Math.PI * 52
-  const dash = '—'
-  const metrics = [
-    { icon: 'pulse', k: 'VFC', v: rec.hrvMs != null ? String(rec.hrvMs) : dash, u: rec.hrvMs != null ? 'ms' : '', sub: 'nuit dernière' },
-    { icon: 'heart', k: 'FC AU REPOS', v: rec.restingHr != null ? String(rec.restingHr) : dash, u: rec.restingHr != null ? 'bpm' : '', sub: 'base de l’alerte stress' },
-    { icon: 'moon', k: 'SOMMEIL', v: w.sleep?.durationMin != null ? fmtDur(w.sleep.durationMin) : dash, u: '', sub: w.sleep?.performance != null ? `Performance ${w.sleep.performance} %` : 'pas encore calculé' },
-    { icon: 'bolt', k: 'EFFORT DU JOUR', v: w.strain != null ? fmtNum(w.strain) : dash, u: w.strain != null ? '/21' : '', sub: strainSub },
-  ]
+  const metrics = whoopMetrics(w, strainSub)
   return (
     <>
       <div className={s.inset} style={{ flex: '1 1 290px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 18, padding: '16px 18px', borderRadius: 18 }}>
@@ -174,16 +201,13 @@ function WhoopToday({ w, mounted, strainSub }: { w: Extract<WhoopState, { status
   )
 }
 
-function HeartBox({ h, pulseOn }: { h: Props['heart']; pulseOn: boolean }) {
+function HeartBox({ h, pulseOn }: { h: BodyHeart; pulseOn: boolean }) {
   const on = h.status === 'on'
   const yOf = (v: number) => 120 - Math.max(40, Math.min(120, v))
   const series = h.series.length > 1 ? h.series : [h.hr, h.hr]
   const pts = series.map((v, i) => `${((i * 300) / (series.length - 1)).toFixed(1)},${yOf(v).toFixed(1)}`).join(' ')
   const hrC = h.alertRaw ? 'var(--pv-warn-light)' : 'var(--pv-gold-light)'
-  const busy = h.status === 'connecting'
-  const stC = busy ? 'var(--pv-gold-light)' : h.status === 'lost' ? 'var(--pv-warn-light)' : !on ? 'var(--pv-muted)' : h.alertRaw ? 'var(--pv-warn-light)' : 'var(--pv-gold)'
-  const st = busy ? 'Connexion…' : h.status === 'lost' ? 'Connexion perdue' : h.status === 'unsupported' ? 'Indisponible ici' : !on ? 'Non connecté' : h.alertRaw ? 'Signal de stress' : 'Connecté'
-  const stHalo = h.alertRaw ? 'rgba(var(--color-warn-rgb), 0.25)' : 'rgba(var(--pv-gold-rgb), 0.22)'
+  const { busy, c: stC, t: st, halo: stHalo } = heartLook(h.status, h.alertRaw)
   const btn = { alignSelf: 'flex-start' as const, height: 46, padding: '0 18px', borderRadius: 14, fontSize: 14 }
 
   return (

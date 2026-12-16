@@ -7,8 +7,19 @@ import s from './productivity.module.css'
 
 type K = DemoChannel['k']
 
-const LAB: Record<DiffusionState, string> = {
+export const LAB: Record<DiffusionState, string> = {
   todo: 'À faire', later: 'Après le live', ready: 'Prêt à publier', prog: 'Programmé', pub: 'Publié',
+}
+
+/** État suivant d'un canal (clic sur son bouton). */
+export const nextChanState = (c: DemoChannel, st: DiffusionState) => c.cycle[(c.cycle.indexOf(st) + 1) % c.cycle.length]
+
+/** Couleurs du bouton d'état d'un canal. Partagé avec le cockpit. */
+export function chanLook(st: DiffusionState) {
+  return st === 'pub' ? { bg: 'var(--pv-gold)', bd: 'var(--pv-gold)', fg: 'var(--pv-ink)' }
+    : st === 'prog' ? { bg: 'rgba(var(--pv-gold-rgb), 0.12)', bd: 'rgba(var(--pv-gold-rgb), 0.5)', fg: 'var(--pv-gold-light)' }
+      : st === 'ready' ? { bg: 'transparent', bd: 'rgba(var(--pv-gold-rgb), 0.55)', fg: 'var(--pv-gold-light)' }
+        : { bg: 'transparent', bd: 'var(--pv-line-3)', fg: st === 'later' ? 'var(--pv-soft)' : 'var(--pv-text-2)' }
 }
 
 interface Props {
@@ -44,12 +55,8 @@ export default function DiffusionCard(p: Props) {
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         {DEMO_CHANNELS.map(c => {
           const st = p.diff[c.k]
-          const idx = c.cycle.indexOf(st)
-          const nxt = c.cycle[(idx + 1) % c.cycle.length]
-          const sty = st === 'pub' ? { bg: 'var(--pv-gold)', bd: 'var(--pv-gold)', fg: 'var(--pv-ink)' }
-            : st === 'prog' ? { bg: 'rgba(var(--pv-gold-rgb), 0.12)', bd: 'rgba(var(--pv-gold-rgb), 0.5)', fg: 'var(--pv-gold-light)' }
-              : st === 'ready' ? { bg: 'transparent', bd: 'rgba(var(--pv-gold-rgb), 0.55)', fg: 'var(--pv-gold-light)' }
-                : { bg: 'transparent', bd: 'var(--pv-line-3)', fg: st === 'later' ? 'var(--pv-soft)' : 'var(--pv-text-2)' }
+          const nxt = nextChanState(c, st)
+          const sty = chanLook(st)
           const dots = [
             // Lundi → dimanche : jours passés (enregistrés), aujourd'hui, jours à venir.
             ...Array.from({ length: Math.min(p.weekIdx, 6) }, (_, i) => !!p.pastPub[c.k][i]).map(v => ({ bg: v ? 'var(--pv-gold)' : 'transparent', bd: v ? 'var(--pv-gold)' : 'var(--pv-dim)' })),

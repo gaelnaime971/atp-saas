@@ -12,7 +12,7 @@ import { CardFrame, DemoBadge, Icon } from './parts'
 import s from './productivity.module.css'
 
 /** Teintes des 4 piliers (or, du plus franc au plus clair, puis bronze). */
-const QC = ['var(--pv-gold)', '#ddbf8e', '#ecd6ae', '#a98756']
+export const QC = ['var(--pv-gold)', '#ddbf8e', '#ecd6ae', '#a98756']
 
 const TIER_STYLE: Record<ScoreTierKey, { bg: string; bd: string; c: string; num: string }> = {
   alpha: { bg: 'rgba(var(--pv-gold-rgb), 0.16)', bd: 'rgba(var(--pv-gold-rgb), 0.6)', c: 'var(--pv-gold-light)', num: 'var(--pv-gold-light)' },
