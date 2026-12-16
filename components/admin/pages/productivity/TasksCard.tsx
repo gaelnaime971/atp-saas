@@ -10,6 +10,8 @@ import s from './productivity.module.css'
 type Tab = 'jour' | 'avenir' | 'faites'
 
 interface Props {
+  /** Panneau du cockpit : titre masqué (le panneau a déjà le sien), gardé pour les lecteurs d'écran. */
+  hideTitle?: boolean
   tasks: Task[]
   tab: Tab
   setTab: (t: Tab) => void
@@ -131,7 +133,7 @@ export default function TasksCard({ inputRef, ...p }: Props) {
   return (
     <CardFrame delay={400} id="pv-tasks" style={{ gap: 14 }}>
       <div className={s.cardHead}>
-        <div className={s.cardTitle}>
+        <div className={p.hideTitle ? s.srOnly : s.cardTitle}>
           <span className={s.label}>TÂCHES</span>
           <h2 id="pv-tasks" className={s.h2}>À faire aujourd’hui</h2>
         </div>

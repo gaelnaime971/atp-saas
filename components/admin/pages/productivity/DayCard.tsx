@@ -31,6 +31,8 @@ interface Props {
   allDay: { id: string; title: string; note: string | null }[]
   /** Ouvre avec les blocs passés affichés (panneau « Journée » du cockpit). */
   defaultShowPast?: boolean
+  /** Panneau du cockpit : titre masqué (le panneau a déjà le sien), gardé pour les lecteurs d'écran. */
+  hideTitle?: boolean
 }
 
 /** Bloc qu'on coche : étape du rituel ou tâche. */
@@ -144,7 +146,7 @@ export default function DayCard(p: Props) {
   return (
     <CardFrame delay={240} flex="1.15 1 520px" id="pv-day">
       <div className={s.cardHead}>
-        <div className={s.cardTitle}>
+        <div className={p.hideTitle ? s.srOnly : s.cardTitle}>
           <span className={s.label}>MA JOURNÉE</span>
           <h2 id="pv-day" className={s.h2}>{p.dateTxt}</h2>
         </div>

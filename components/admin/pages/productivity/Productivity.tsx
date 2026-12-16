@@ -838,15 +838,17 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     if (full) showToast('msg', `Créneau terminé. Notifications coupées jusqu’au prochain.`)
   }
 
-  const scoreCard = () => (
+  const scoreCard = (inPanel = false) => (
     <ScoreCard
+      hideTitle={inPanel}
       score={score} tier={tier} pillars={pillars} mounted={mounted}
       counts={{ rituals: ritCount, ritualsTotal: ritTotal, tasksDone: todayTasks.filter(t => t.done).length, tasksTotal: todayTasks.length, published: publishedN, slots: Math.min(slot, 2) }}
       weekIdx={weekIdx} pastBars={pastBars} weekAvg={weekAvg} streak={streak} today={today}
     />
   )
-  const bodyCard = () => (
+  const bodyCard = (inPanel = false) => (
     <BodyCard
+      hideTitle={inPanel}
       restDay={!trading} mounted={mounted} pulseOn={pulseOn}
       whoop={whoop.state}
       syncedAt={whoopOk ? hmAt(whoopOk.syncedAt) : null}
@@ -866,10 +868,12 @@ export default function Productivity({ firstName, onNavigate }: Props) {
       allDay={allDayToday}
       onPlanHere={planHere}
       defaultShowPast={inPanel}
+      hideTitle={inPanel}
     />
   )
-  const tasksCard = (inputRef: typeof qaRef) => (
+  const tasksCard = (inputRef: typeof qaRef, inPanel = false) => (
     <TasksCard
+      hideTitle={inPanel}
       tasks={tasks} tab={tab} setTab={setTab} draft={draft} setDraft={setDraft} parsed={parsed} onAdd={addTask}
       inputRef={inputRef} fresh={fresh} onToggle={(t) => markTask(t.id, !t.done)} onPlan={planTask}
       toast={toastAt('tasks')}
@@ -907,10 +911,10 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const closeAt = BL.find(b => b.closing)?.s ?? 1140
   const hi = cockpitHighlight({ alert: alert.raw, trading, nowMin, open: OPEN, sessionEnd: SEND, noted: journalDone, published: publishedN, closeAt })
   const PANELS: Record<PanelKey, { kicker: string; title: string; body: () => ReactNode }> = {
-    taches: { kicker: 'TÂCHES', title: 'Toutes tes tâches', body: () => tasksCard(panelQaRef) },
+    taches: { kicker: 'TÂCHES', title: 'Toutes tes tâches', body: () => tasksCard(panelQaRef, true) },
     journee: { kicker: 'MA JOURNÉE', title: `${dateTxt}, en entier`, body: () => dayCard(true) },
-    score: { kicker: 'SCORE DU JOUR', title: 'Ton score et ta semaine', body: scoreCard },
-    corps: { kicker: 'CORPS · WHOOP', title: bodyTitle(whoop.state, !trading), body: bodyCard },
+    score: { kicker: 'SCORE DU JOUR', title: 'Ton score et ta semaine', body: () => scoreCard(true) },
+    corps: { kicker: 'CORPS · WHOOP', title: bodyTitle(whoop.state, !trading), body: () => bodyCard(true) },
     messages: { kicker: 'MESSAGES · DIFFUSION', title: 'Inbox et publications', body: () => <>{messagesCard()}{diffusionCard()}</> },
   }
   const openClosing = () => setClosing(closed ? 'done' : 'form')

@@ -42,6 +42,8 @@ export function heartLook(status: HeartStatus, alertRaw: boolean) {
 }
 
 interface Props {
+  /** Panneau du cockpit : titre masqué (le panneau a déjà le sien), gardé pour les lecteurs d'écran. */
+  hideTitle?: boolean
   /** Pas de session aujourd'hui (week-end ou férié US). */
   restDay: boolean
   mounted: boolean
@@ -91,7 +93,7 @@ export default function BodyCard(p: Props) {
   return (
     <CardFrame delay={200} id="pv-body">
       <div className={s.cardHead}>
-        <div className={s.cardTitle}>
+        <div className={p.hideTitle ? s.srOnly : s.cardTitle}>
           <span className={s.label}>CORPS<span className={s.tag}>WHOOP</span></span>
           <h2 id="pv-body" className={s.h2}>{title}</h2>
         </div>

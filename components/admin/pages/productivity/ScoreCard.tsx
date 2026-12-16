@@ -23,6 +23,8 @@ const TIER_STYLE: Record<ScoreTierKey, { bg: string; bd: string; c: string; num:
 export const tierStyle = (k: ScoreTierKey) => TIER_STYLE[k]
 
 interface Props {
+  /** Panneau du cockpit : titre masqué (le panneau a déjà le sien), gardé pour les lecteurs d'écran. */
+  hideTitle?: boolean
   score: number
   tier: { key: ScoreTierKey; label: string }
   pillars: [number, number, number, number]
@@ -38,7 +40,7 @@ interface Props {
   today: CalendarDay
 }
 
-export default function ScoreCard({ score, tier, pillars, mounted, counts, weekIdx, pastBars, weekAvg, streak, today }: Props) {
+export default function ScoreCard({ score, tier, pillars, mounted, counts, weekIdx, pastBars, weekAvg, streak, today, hideTitle }: Props) {
   const [help, setHelp] = useState(false)
   const ts = TIER_STYLE[tier.key]
   const Cq = 2 * Math.PI * 64
@@ -53,8 +55,8 @@ export default function ScoreCard({ score, tier, pillars, mounted, counts, weekI
 
   return (
     <CardFrame delay={160} flex="1 1 320px" id="pv-score" className={s.scoreCard}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-        <h2 id="pv-score" className={s.label}>SCORE DU JOUR</h2>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: hideTitle ? 'flex-end' : 'space-between', gap: 10 }}>
+        <h2 id="pv-score" className={hideTitle ? s.srOnly : s.label}>SCORE DU JOUR</h2>
         <button
           type="button" onClick={() => setHelp(h => !h)} aria-expanded={help} aria-label="Comment le score est calculé"
           style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 40, height: 40, margin: '-10px -10px -10px 0', borderRadius: '50%', border: 0, background: 'transparent', cursor: 'pointer' }}
