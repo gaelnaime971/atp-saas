@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { AdminPage } from '@/lib/nav/admin-nav'
 import {
@@ -31,15 +31,19 @@ import {
 import type { DayBlock, DialModel, HeroModel, Task, ToastState, ToastWhere } from './types'
 import NowCard from './NowCard'
 import ScoreCard from './ScoreCard'
-import BodyCard from './BodyCard'
+import BodyCard, { bodyTitle, type BodyHeart } from './BodyCard'
 import DayCard from './DayCard'
-import RitualCard from './RitualCard'
+import RitualCard, { ritualStepList } from './RitualCard'
 import TasksCard from './TasksCard'
 import DiffusionCard from './DiffusionCard'
 import MessagesCard from './MessagesCard'
 import TradingCard from './TradingCard'
 import FocusOverlay from './FocusOverlay'
 import ClosingSheet from './ClosingSheet'
+import Cockpit, { CockpitToast, type PanelKey } from './Cockpit'
+import CockpitPanel from './CockpitPanel'
+import { useCockpitMode } from './useCockpit'
+import { cockpitHighlight, closingDue } from '@/lib/productivity/cockpit'
 import Reveal from '@/components/ui/Reveal'
 import { eventsOfDay } from '@/lib/productivity/calendar'
 import { useCalendar } from './useCalendar'
@@ -122,6 +126,17 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const loading = useRef(false)
   const lastLoad = useRef(0)
   const focusCtx = useRef({ tz: HOME_TZ, medDone: false })
+
+  // Cockpit (grand écran) : panneau à droite et champ d'ajout rapide du cockpit.
+  const cockpit = useCockpitMode()
+  const [panelState, setPanel] = useState<PanelKey | null>(null)
+  // Sortie du cockpit (fenêtre réduite) : le panneau se ferme de lui-même.
+  const panel = cockpit ? panelState : null
+  const ckQaRef = useRef<HTMLInputElement>(null)
+  const panelQaRef = useRef<HTMLInputElement>(null)
+  /** Mode focus ou clôture ouvert par-dessus le panneau : Échap et Tab sont pour eux. */
+  const blockedRef = useRef(false)
+  const keysCtx = useRef({ cockpit: false, panel: false })
 
   // Vraie heure, une fois par seconde. Rien au rendu serveur (pas d'écart d'hydratation).
   useEffect(() => {
@@ -258,6 +273,10 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   }, [data, dayNow, whoopWorkouts, persist, supabase])
 
   const overlayOpen = !!focus || !!closing
+  useLayoutEffect(() => {
+    blockedRef.current = overlayOpen
+    keysCtx.current = { cockpit, panel: !!panel }
+  })
   // Sans type précisé (bouton « Mode focus », touche F), le moment décide :
   // méditation du rituel avant la session, respiration 60 s pendant, méditation libre sinon.
   const openFocus = useCallback((kind?: FocusKind) => {
@@ -277,6 +296,13 @@ export default function Productivity({ firstName, onNavigate }: Props) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || isTyping(e.target) || overlayOpen) return
       const k = e.key.toLowerCase()
       if (k === 'n') {
+        // Cockpit : le champ du cockpit (rien quand un panneau est ouvert).
+        if (keysCtx.current.cockpit) {
+          if (keysCtx.current.panel) return
+          e.preventDefault()
+          ckQaRef.current?.focus()
+          return
+        }
         e.preventDefault()
         setTab('jour')
         qaRef.current?.focus()
@@ -677,7 +703,11 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     setDraft(`${hm(start).replace(':', 'h')} `)
     setTab('jour')
     showToast('tasks', `Écris ta tâche : elle sera placée à ${hm(start)}.`)
-    qaRef.current?.focus()
+    if (cockpit) {
+      // Le panneau se ferme et rend le focus à son bouton : on passe ensuite au champ du cockpit.
+      setPanel(null)
+      setTimeout(() => ckQaRef.current?.focus(), 0)
+    } else qaRef.current?.focus()
   }
 
   // ─── WHOOP ────────────────────────────────────────────────────────
@@ -766,8 +796,152 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     : ''
   const tomorrowRitual = placeRitual([nextMt.open], dur, DEMO_SPORT.start).sessions[0]
 
+  // ─── Cartes partagées (page empilée et panneaux du cockpit) ────────
+  const toastAt = (w: ToastWhere) => (!cockpit && toast?.where === w ? toast.text : null)
+  const heartBox: BodyHeart = {
+    status: heart.status, hr, series: hrSeries, alertRaw: alert.raw, threshold: alert.threshold, delta: thr,
+    rest, restFromWhoop: restWhoop != null,
+    idleText: !trading
+      ? `Pas de session aujourd’hui. Avant la prochaine ouverture (${nextOpenAt}), connecte ton bracelet : pendant la session, ta fréquence cardiaque s’affiche ici en direct.`
+      : nowMin < OPEN
+      ? `Connecte ton bracelet avant ${hm(OPEN)} : pendant la session, ta fréquence cardiaque s’affiche ici en direct, et tu es prévenu si elle s’emballe.`
+      : nowMin < SEND ? 'Connecte ton bracelet pour suivre ta fréquence cardiaque pendant la session.'
+        : sessionHeartTxt ? `Session terminée. Cœur en direct : ${sessionHeartTxt}.` : 'Session terminée. Connecte ton bracelet avant la prochaine session pour suivre ta fréquence cardiaque en direct.',
+    onConnect: () => { void heart.connect() },
+    onReconnect: () => { void heart.reconnect() },
+    onDisconnect: heart.disconnect,
+    onCycleThreshold: () => saveSet({ stress_threshold: nextThreshold(thr) }),
+  }
+  const publishedN = (['ig', 'x', 'dc'] as const).filter(k => diff[k] === 'pub').length
+  const toggleBlock = (b: DayBlock) => {
+    const done = isDone(b)
+    if (b.ritual) setRit(b.ritual, !done)
+    else if (b.taskId) markTask(b.taskId, !done)
+  }
+  const blockAct = (b: DayBlock) => {
+    if (b.meet && b.link) openLink(b.link)
+    else if (cockpit && b.slot !== undefined) setPanel('messages')
+    else showToast('tl', b.session ? 'Ouverture du live Discord…' : 'Ton créneau messages est dans la carte Messages, plus bas.')
+  }
+  const calendarInfo = { status: calendar.status, syncedAt: calendar.fetchedAt ? hm(minutesOf(calendar.fetchedAt)) : null, names: calNames }
+  const nextOpenText = holiday ? `Fermé (${holiday}) · ouverture ${nextOpenAt}` : `Marché fermé · ouverture ${nextOpenAt}`
+  const ritualEmptyText = holiday
+    ? `Marché US fermé pour ${holiday} : pas de session ni de journal aujourd’hui. Prochaine ouverture ${nextOpenAt}.`
+    : `Pas de session aujourd’hui : prochaine ouverture ${nextOpenAt}.`
+  const toggleSlotChannel = (k: (typeof INBOX_KEYS)[number]) => {
+    if (slot >= 2) return
+    const nz = { ...zeroed, [k]: !zeroed[k] }
+    const list = INBOX_KEYS.filter(x => nz[x])
+    const full = list.length === INBOX_KEYS.length
+    const row: SlotRow = { day: todayK, slot, done: full, done_at: full ? new Date().toISOString() : null, channels_zeroed: [...list] }
+    saveRow('slots', row, sameSlot, () => saveSlot(supabase, uid(), row))
+    if (full) showToast('msg', `Créneau terminé. Notifications coupées jusqu’au prochain.`)
+  }
+
+  const scoreCard = () => (
+    <ScoreCard
+      score={score} tier={tier} pillars={pillars} mounted={mounted}
+      counts={{ rituals: ritCount, ritualsTotal: ritTotal, tasksDone: todayTasks.filter(t => t.done).length, tasksTotal: todayTasks.length, published: publishedN, slots: Math.min(slot, 2) }}
+      weekIdx={weekIdx} pastBars={pastBars} weekAvg={weekAvg} streak={streak} today={today}
+    />
+  )
+  const bodyCard = () => (
+    <BodyCard
+      restDay={!trading} mounted={mounted} pulseOn={pulseOn}
+      whoop={whoop.state}
+      syncedAt={whoopOk ? hmAt(whoopOk.syncedAt) : null}
+      strainSub={strainSub}
+      onWhoopDisconnect={disconnectWhoop}
+      heart={heartBox}
+    />
+  )
+  const dayCard = (inPanel: boolean) => (
+    <DayCard
+      blocks={BL} nowMin={nowMin} nowSec={nowSec} dateTxt={dateTxt} compact={inPanel ? false : compact} trading={trading}
+      market={{ open: OPEN, close: MCLOSE, early, holiday }} isDone={isDone} ritualStates={ritState} pulseOn={pulseOn}
+      toast={toastAt('tl')}
+      onToggle={toggleBlock}
+      onAction={blockAct}
+      calendar={calendarInfo}
+      allDay={allDayToday}
+      onPlanHere={planHere}
+      defaultShowPast={inPanel}
+    />
+  )
+  const tasksCard = (inputRef: typeof qaRef) => (
+    <TasksCard
+      tasks={tasks} tab={tab} setTab={setTab} draft={draft} setDraft={setDraft} parsed={parsed} onAdd={addTask}
+      inputRef={inputRef} fresh={fresh} onToggle={(t) => markTask(t.id, !t.done)} onPlan={planTask}
+      toast={toastAt('tasks')}
+    />
+  )
+  const diffusionCard = () => (
+    <DiffusionCard
+      weekIdx={weekIdx} pastPub={pastPub}
+      diff={diff} pubAt={pubAt} sessionDone={sessionDone}
+      onCycle={(k, next) => savePostState(k, next)}
+      onDrafts={() => {
+        if (diff.dc !== 'pub') savePostState('dc', 'ready')
+        if (diff.x !== 'pub') savePostState('x', 'ready')
+        showToast('diff', 'Brouillons prêts : récap Discord et thread X, à valider.')
+      }}
+      onLink={l => showToast('diff', `Ouverture : ${l.toLowerCase()}…`)}
+      toast={toastAt('diff')}
+    />
+  )
+  const messagesCard = () => (
+    <MessagesCard
+      slot={slot} zeroed={zeroed} nowMin={nowMin} nowSec={nowSec}
+      onToggle={toggleSlotChannel}
+      onPipeline={() => onNavigate('pipeline')}
+      toast={toastAt('msg')}
+    />
+  )
+  const tradingInput = {
+    zone, routineDone: ritDone.routine, noted: journalDone, trading,
+    nowMin, nowSec, open: OPEN, sessionEnd: SEND, inSession,
+    hrOn, hr, alertRaw: alert.raw, sessionHeart: sessionHeartTxt, weekIdx, nextOpenText,
+  }
+
+  // ─── Cockpit : carte qui compte maintenant, clôture due ───────────
+  const closeAt = BL.find(b => b.closing)?.s ?? 1140
+  const hi = cockpitHighlight({ alert: alert.raw, trading, nowMin, open: OPEN, sessionEnd: SEND, noted: journalDone, published: publishedN, closeAt })
+  const PANELS: Record<PanelKey, { kicker: string; title: string; body: () => ReactNode }> = {
+    taches: { kicker: 'TÂCHES', title: 'Toutes tes tâches', body: () => tasksCard(panelQaRef) },
+    journee: { kicker: 'MA JOURNÉE', title: `${dateTxt}, en entier`, body: () => dayCard(true) },
+    score: { kicker: 'SCORE DU JOUR', title: 'Ton score et ta semaine', body: scoreCard },
+    corps: { kicker: 'CORPS · WHOOP', title: bodyTitle(whoop.state, !trading), body: bodyCard },
+    messages: { kicker: 'MESSAGES · DIFFUSION', title: 'Inbox et publications', body: () => <>{messagesCard()}{diffusionCard()}</> },
+  }
+  const openClosing = () => setClosing(closed ? 'done' : 'form')
+
   return (
     <>
+      {cockpit ? (
+        <Cockpit
+          hidden={overlayOpen || !!panel} mounted={mounted} pulseOn={pulseOn}
+          head={{ dateTxt, greet, summary, clocks, closed: !!closed, cloHot: closingDue(nowMin, closeAt, !!closed) }}
+          score={{ score, tier, pillars }}
+          hi={hi} alert={alert.raw} hero={hero} dial={dial}
+          ritual={{
+            steps: ritualStepList(ritual, dur, sportDay, OPEN, SEND), states: ritState, doneAt: ritDoneAt,
+            count: ritCount, total: ritTotal, sessionEnd: SEND, nowSec, emptyText: ritualEmptyText,
+            onToggle: (k, v) => setRit(k, v),
+          }}
+          body={{ whoop: whoop.state, syncedAt: whoopOk ? hmAt(whoopOk.syncedAt) : null, strainSub, restDay: !trading, heart: heartBox }}
+          day={{
+            blocks: BL, nowMin, nowSec, isDone, ritualStates: ritState, trading,
+            market: { open: OPEN, close: MCLOSE, early, holiday }, calendar: calendarInfo, googleN,
+            onToggle: toggleBlock, onAction: blockAct, onPlanHere: planHere,
+          }}
+          tasks={{ today: todayTasks, draft, setDraft, parsed, onAdd: addTask, inputRef: ckQaRef, onToggle: (t) => markTask(t.id, !t.done) }}
+          diff={{ diff, pubAt, onCycle: (k, next) => savePostState(k, next), slot, zeroedN: zN, nowMin }}
+          trade={{ ...tradingInput, onNote: noteSession, onOpenTrading: openTrading }}
+          onOpen={setPanel}
+          onClosing={openClosing}
+          onFocus={() => openFocus()}
+        />
+      ) : (
       <div className={s.page} aria-hidden={overlayOpen || undefined}>
         <Reveal delay={0}>
           <header className={s.header}>
@@ -789,7 +963,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
                   {dial.badge}
                 </span>
               </div>
-              <button type="button" className={s.btnGhost} onClick={() => setClosing(closed ? 'done' : 'form')}>
+              <button type="button" className={s.btnGhost} onClick={openClosing}>
                 <Icon name="moon" stroke="var(--pv-gold)" />{closed ? 'Clôturée' : 'Clôturer'}
               </button>
               <button type="button" className={s.btnGold} onClick={() => openFocus()} aria-keyshortcuts="F">
@@ -800,62 +974,20 @@ export default function Productivity({ firstName, onNavigate }: Props) {
         </Reveal>
 
         <div className={s.row}>
-          <NowCard hero={hero} dial={dial} mounted={mounted} compact={compact} pulseOn={pulseOn} toast={toast?.where === 'hero' ? toast.text : null} />
-          <ScoreCard
-            score={score} tier={tier} pillars={pillars} mounted={mounted}
-            counts={{ rituals: ritCount, ritualsTotal: ritTotal, tasksDone: todayTasks.filter(t => t.done).length, tasksTotal: todayTasks.length, published: (['ig', 'x', 'dc'] as const).filter(k => diff[k] === 'pub').length, slots: Math.min(slot, 2) }}
-            weekIdx={weekIdx} pastBars={pastBars} weekAvg={weekAvg} streak={streak} today={today}
-          />
+          <NowCard hero={hero} dial={dial} mounted={mounted} compact={compact} pulseOn={pulseOn} toast={toastAt('hero')} />
+          {scoreCard()}
         </div>
 
-        <BodyCard
-          restDay={!trading} mounted={mounted} pulseOn={pulseOn}
-          whoop={whoop.state}
-          syncedAt={whoopOk ? hmAt(whoopOk.syncedAt) : null}
-          strainSub={strainSub}
-          onWhoopDisconnect={disconnectWhoop}
-          heart={{
-            status: heart.status, hr, series: hrSeries, alertRaw: alert.raw, threshold: alert.threshold, delta: thr,
-            rest, restFromWhoop: restWhoop != null,
-            idleText: !trading
-              ? `Pas de session aujourd’hui. Avant la prochaine ouverture (${nextOpenAt}), connecte ton bracelet : pendant la session, ta fréquence cardiaque s’affiche ici en direct.`
-              : nowMin < OPEN
-              ? `Connecte ton bracelet avant ${hm(OPEN)} : pendant la session, ta fréquence cardiaque s’affiche ici en direct, et tu es prévenu si elle s’emballe.`
-              : nowMin < SEND ? 'Connecte ton bracelet pour suivre ta fréquence cardiaque pendant la session.'
-                : sessionHeartTxt ? `Session terminée. Cœur en direct : ${sessionHeartTxt}.` : 'Session terminée. Connecte ton bracelet avant la prochaine session pour suivre ta fréquence cardiaque en direct.',
-            onConnect: () => { void heart.connect() },
-            onReconnect: () => { void heart.reconnect() },
-            onDisconnect: heart.disconnect,
-            onCycleThreshold: () => saveSet({ stress_threshold: nextThreshold(thr) }),
-          }}
-        />
+        {bodyCard()}
 
         <div className={s.rowTop}>
-          <DayCard
-            blocks={BL} nowMin={nowMin} nowSec={nowSec} dateTxt={dateTxt} compact={compact} trading={trading}
-            market={{ open: OPEN, close: MCLOSE, early, holiday }} isDone={isDone} ritualStates={ritState} pulseOn={pulseOn}
-            toast={toast?.where === 'tl' ? toast.text : null}
-            onToggle={b => {
-              const done = isDone(b)
-              if (b.ritual) setRit(b.ritual, !done)
-              else if (b.taskId) markTask(b.taskId, !done)
-            }}
-            onAction={b => {
-              if (b.meet && b.link) openLink(b.link)
-              else showToast('tl', b.session ? 'Ouverture du live Discord…' : 'Ton créneau messages est dans la carte Messages, plus bas.')
-            }}
-            calendar={{ status: calendar.status, syncedAt: calendar.fetchedAt ? hm(minutesOf(calendar.fetchedAt)) : null, names: calNames }}
-            allDay={allDayToday}
-            onPlanHere={planHere}
-          />
+          {dayCard(false)}
           <div className={s.col} style={{ flex: '1 1 380px' }}>
             <RitualCard
               states={ritState}
               trading={trading} sportDay={sportDay} ritTotal={ritTotal} ritual={ritual} open={OPEN} sessionEnd={SEND} dur={dur} setDur={setDur}
               done={ritDone} doneAt={ritDoneAt} nowMin={nowMin} nowSec={nowSec} pulseOn={pulseOn}
-              nextOpenText={holiday
-                ? `Marché US fermé pour ${holiday} : pas de session ni de journal aujourd’hui. Prochaine ouverture ${nextOpenAt}.`
-                : `Pas de session aujourd’hui : prochaine ouverture ${nextOpenAt}.`}
+              nextOpenText={ritualEmptyText}
               onToggle={(k, v) => setRit(k, v)}
               actions={{
                 sport: () => setRit('sport', true),
@@ -865,50 +997,24 @@ export default function Productivity({ firstName, onNavigate }: Props) {
                 journal: noteSession,
               }}
             />
-            <TasksCard
-              tasks={tasks} tab={tab} setTab={setTab} draft={draft} setDraft={setDraft} parsed={parsed} onAdd={addTask}
-              inputRef={qaRef} fresh={fresh} onToggle={(t) => markTask(t.id, !t.done)} onPlan={planTask}
-              toast={toast?.where === 'tasks' ? toast.text : null}
-            />
+            {tasksCard(qaRef)}
           </div>
         </div>
 
         <div className={s.row}>
-          <DiffusionCard
-            weekIdx={weekIdx} pastPub={pastPub}
-            diff={diff} pubAt={pubAt} sessionDone={sessionDone}
-            onCycle={(k, next) => savePostState(k, next)}
-            onDrafts={() => {
-              if (diff.dc !== 'pub') savePostState('dc', 'ready')
-              if (diff.x !== 'pub') savePostState('x', 'ready')
-              showToast('diff', 'Brouillons prêts : récap Discord et thread X, à valider.')
-            }}
-            onLink={l => showToast('diff', `Ouverture : ${l.toLowerCase()}…`)}
-            toast={toast?.where === 'diff' ? toast.text : null}
-          />
-          <MessagesCard
-            slot={slot} zeroed={zeroed} nowMin={nowMin} nowSec={nowSec}
-            onToggle={k => {
-              if (slot >= 2) return
-              const nz = { ...zeroed, [k]: !zeroed[k] }
-              const list = INBOX_KEYS.filter(x => nz[x])
-              const full = list.length === INBOX_KEYS.length
-              const row: SlotRow = { day: todayK, slot, done: full, done_at: full ? new Date().toISOString() : null, channels_zeroed: [...list] }
-              saveRow('slots', row, sameSlot, () => saveSlot(supabase, uid(), row))
-              if (full) showToast('msg', `Créneau terminé. Notifications coupées jusqu’au prochain.`)
-            }}
-            onPipeline={() => onNavigate('pipeline')}
-            toast={toast?.where === 'msg' ? toast.text : null}
-          />
-          <TradingCard
-            mounted={mounted} zone={zone} routineDone={ritDone.routine} noted={journalDone} trading={trading}
-            nowMin={nowMin} nowSec={nowSec} open={OPEN} sessionEnd={SEND} inSession={inSession}
-            hrOn={hrOn} hr={hr} alertRaw={alert.raw} sessionHeart={sessionHeartTxt} weekIdx={weekIdx}
-            nextOpenText={holiday ? `Fermé (${holiday}) · ouverture ${nextOpenAt}` : `Marché fermé · ouverture ${nextOpenAt}`}
-            onNote={noteSession} onOpenTrading={openTrading}
-          />
+          {diffusionCard()}
+          {messagesCard()}
+          <TradingCard {...tradingInput} mounted={mounted} onNote={noteSession} onOpenTrading={openTrading} />
         </div>
       </div>
+      )}
+
+      {panel && (
+        <CockpitPanel kicker={PANELS[panel].kicker} title={PANELS[panel].title} onClose={() => setPanel(null)} blockedRef={blockedRef} hidden={overlayOpen}>
+          {PANELS[panel].body()}
+        </CockpitPanel>
+      )}
+      {cockpit && <CockpitToast text={toast?.text ?? null} />}
 
       {focus && (
         <FocusOverlay
