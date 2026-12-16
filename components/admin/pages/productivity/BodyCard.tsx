@@ -55,6 +55,8 @@ interface Props {
   strainSub: string
   onWhoopDisconnect: () => void
   heart: BodyHeart
+  /** Nom de l'étape du rituel que WHOOP coche (option « WHOOP la coche tout seul »), sinon null. */
+  whoopRitualStep: string | null
 }
 
 /** Cœur en direct : état, mesures et actions (partagé avec le cockpit). */
@@ -110,7 +112,7 @@ export default function BodyCard(p: Props) {
       </div>
       <p className={s.note}>
         <Icon name="spark" size={14} stroke="var(--pv-gold)" style={{ flex: '0 0 auto', marginTop: 2 }} />
-        Recovery à 33 % ou moins : prudence auto, risque divisé par 2.
+        Recovery à 33 % ou moins : prudence auto, risque divisé par 2.{p.whoopRitualStep ? ` Ta séance enregistrée par WHOOP coche l’étape « ${p.whoopRitualStep} » du rituel.` : ''}
       </p>
     </CardFrame>
   )

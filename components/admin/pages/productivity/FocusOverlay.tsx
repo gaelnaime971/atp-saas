@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { breathPhase, breathPhaseSeconds, type BreathKind } from '@/lib/productivity/breath'
 import { clock } from '@/lib/productivity/format'
-import { FOCUS_TITLE, type FocusKind } from '@/lib/productivity/focus'
+import { focusTitle, type FocusKind } from '@/lib/productivity/focus'
 import { Icon } from './parts'
 import { useOverlay } from './useOverlay'
 import s from './productivity.module.css'
@@ -12,6 +12,8 @@ import s from './productivity.module.css'
 interface Props {
   /** Méditation du rituel, respiration anti-stress de 60 s ou méditation libre. */
   kind: FocusKind
+  /** Étape du rituel : son nom dans le titre. */
+  stepName?: string
   totalSec: number
   breath: BreathKind
   setBreath: (b: BreathKind) => void
@@ -58,7 +60,7 @@ export default function FocusOverlay(p: Props) {
       <div style={{ width: '100%', maxWidth: 1100, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <span id="pv-focus-t" className={s.kickerGold} style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
           <Icon name="med" stroke="var(--pv-gold)" />
-          {FOCUS_TITLE[p.kind]}
+          {focusTitle(p.kind, p.stepName)}
         </span>
         <button type="button" className={s.chip} style={{ height: 44, padding: '0 16px', color: 'var(--pv-soft)' }} onClick={p.onClose}>
           Quitter<Icon name="close" size={14} width={2} />

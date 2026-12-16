@@ -1,25 +1,34 @@
 import { describe, expect, it } from 'vitest'
-import { pickFocusKind } from './focus'
+import { pickFocusKind, focusTitle } from './focus'
 import { nextUpcomingBlock } from './timeline'
 
-const base = { trading: true, open: 630, sessionEnd: 750, medDone: false }
+const base = { trading: true, open: 630, sessionEnd: 750, focusPending: true }
 
 describe('mode focus selon le moment', () => {
-  it('avant la session, méditation pas faite : méditation du rituel', () => {
+  it('avant la session, une étape « Mode focus » à faire : cette étape du rituel', () => {
     expect(pickFocusKind({ ...base, nowMin: 578 })).toBe('ritual')
     expect(pickFocusKind({ ...base, nowMin: 629.9 })).toBe('ritual')
   })
-  it('avant la session, méditation déjà faite : méditation libre', () => {
-    expect(pickFocusKind({ ...base, nowMin: 600, medDone: true })).toBe('free')
+  it('avant la session, plus d’étape « Mode focus » à faire : méditation libre', () => {
+    expect(pickFocusKind({ ...base, nowMin: 600, focusPending: false })).toBe('free')
   })
-  it('pendant la session : respiration anti-stress, même si la méditation n’est pas faite', () => {
+  it('pendant la session : respiration anti-stress, même avec une étape focus à faire', () => {
     expect(pickFocusKind({ ...base, nowMin: 630 })).toBe('quick')
-    expect(pickFocusKind({ ...base, nowMin: 749, medDone: true })).toBe('quick')
+    expect(pickFocusKind({ ...base, nowMin: 749, focusPending: false })).toBe('quick')
   })
   it('après la session, le soir, un jour férié ou le week-end : méditation libre', () => {
     expect(pickFocusKind({ ...base, nowMin: 750 })).toBe('free')
     expect(pickFocusKind({ ...base, nowMin: 1150 })).toBe('free')
     expect(pickFocusKind({ ...base, trading: false, nowMin: 578 })).toBe('free')
+  })
+})
+
+describe('titre du mode focus', () => {
+  it('prend le nom de l’étape du rituel', () => {
+    expect(focusTitle('ritual', 'Méditation')).toBe('MODE FOCUS · MÉDITATION AVANT LA SESSION')
+    expect(focusTitle('ritual', 'Lecture du plan')).toBe('MODE FOCUS · LECTURE DU PLAN AVANT LA SESSION')
+    expect(focusTitle('quick')).toBe('RESPIRATION ANTI-STRESS · 60 S')
+    expect(focusTitle('free')).toBe('MODE FOCUS · MÉDITATION LIBRE')
   })
 })
 

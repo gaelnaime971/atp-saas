@@ -3,10 +3,10 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import Reveal from '@/components/ui/Reveal'
 import { hm, human, durTxt, groupDigits } from '@/lib/productivity/format'
-import { timelineRows, mapPercent, blockMissed, type TimelineRow } from '@/lib/productivity/timeline'
+import { timelineRows, mapPercent, blockFlag, blockOpen, type TimelineRow } from '@/lib/productivity/timeline'
 import { fitTimeline, cockpitTaskPick, type CockpitCard, type FitKind, type FitSizes } from '@/lib/productivity/cockpit'
 import type { ParsedTask } from '@/lib/productivity/quick-add'
-import type { RitualKey, RitualStepKey, RitualStepState } from '@/lib/productivity/ritual'
+import type { RitualStepKey, RitualStepState } from '@/lib/productivity/ritual'
 import type { DiffusionState, ScoreTierKey } from '@/lib/productivity/score'
 import type { PostChannel } from '@/lib/productivity/store'
 import { DEMO_CHANNELS, DEMO_SLOTS, DEMO_FOLLOW_UPS, DEMO_INSTRUMENTS } from '@/lib/productivity/demo'
@@ -14,7 +14,7 @@ import type { DayBlock, DialModel, HeroModel, Task } from './types'
 import type { WhoopState } from './useWhoop'
 import { Icon, CAT, DemoBadge, catColor, catTint } from './parts'
 import { blockAction, blockCheckable, blockLook } from './DayCard'
-import type { RitualStepItem } from './RitualCard'
+import { ritualNodeColors, ritualStepMeta, type RitualStepItem } from './RitualCard'
 import { ZONE, HEART_UNSUPPORTED, bodyTitle, heartLook, whoopMetrics, type BodyHeart } from './BodyCard'
 import { tradingView, money, type TradingInput } from './TradingCard'
 import { LAB, chanLook, nextChanState } from './DiffusionCard'
@@ -31,7 +31,7 @@ import c from './cockpit.module.css'
  * Le détail s'ouvre dans un panneau à droite (CockpitPanel).
  */
 
-export type PanelKey = 'taches' | 'journee' | 'score' | 'corps' | 'messages'
+export type PanelKey = 'taches' | 'journee' | 'score' | 'corps' | 'messages' | 'rituel'
 
 type Calendar = { status: 'loading' | 'ok' | 'not-configured' | 'unavailable'; names: string[] }
 
@@ -57,14 +57,14 @@ export interface CockpitProps {
   dial: DialModel
   ritual: {
     steps: RitualStepItem[]
-    states: Partial<Record<RitualStepKey, RitualStepState>>
-    doneAt: Partial<Record<RitualKey, string>>
     count: number
     total: number
     sessionEnd: number
     nowSec: number
     emptyText: string
-    onToggle: (k: RitualKey, v: boolean) => void
+    onToggle: (k: RitualStepKey, v: boolean) => void
+    /** Ouvre le panneau « Modifier mon rituel ». */
+    onEdit: () => void
   }
   body: { whoop: WhoopState; syncedAt: string | null; strainSub: string; restDay: boolean; heart: BodyHeart }
   day: {
@@ -358,51 +358,43 @@ function RitualStrip({ r, hi, pulseOn }: { r: CockpitProps['ritual']; hi: boolea
         <h2 id="pv-ck-rit" className={c.kick} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.7em' }}>
           RITUEL AVANT SESSION<span style={{ color: 'var(--pv-gold-light)' }}>{r.count}/{r.total}</span>
         </h2>
-        {r.steps.length > 0 && <span style={{ fontSize: '0.72em', color: 'var(--pv-muted)', whiteSpace: 'nowrap' }}>clique un rond pour cocher</span>}
+        <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: '0.7em' }}>
+          {r.steps.length > 0 && <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.72em', color: 'var(--pv-muted)', whiteSpace: 'nowrap' }}>clique un rond pour cocher</span>}
+          <button type="button" className={c.ghostBtn} onClick={r.onEdit} aria-haspopup="dialog">
+            <Ic name="journal" size="1.05em" />Modifier
+          </button>
+        </div>
       </div>
       {r.steps.length === 0 ? (
         <p style={{ margin: 0, fontSize: '0.8em', lineHeight: 1.45, color: 'var(--pv-soft)' }}>{r.emptyText}</p>
       ) : (
         <ol className={c.steps} style={{ gridTemplateColumns: `repeat(${Math.max(r.steps.length, 1)}, minmax(0, 1fr))` }}>
           {r.steps.map((x, i) => {
-            const st = r.states[x.k] ?? 'pending'
-            const done = st === 'done'
-            const cur = st === 'current'
-            const skipped = st === 'skipped'
-            const missed = st === 'missed'
-            const startsIn = x.s * 60 - r.nowSec
-            const at = x.k !== 'session' ? r.doneAt[x.k as RitualKey] : undefined
-            const meta = done
-              ? x.k === 'session' ? `Finie ${hm(r.sessionEnd)}` : at ? `Fait ${at.split(' · ')[0]}` : 'Fait'
-              : skipped ? 'Passée'
-                : missed ? 'Pas fait'
-                  : cur ? (startsIn > 0 ? `Dans ${human(startsIn)}` : 'En cours') : hm(x.s)
-            const metaTitle = done && at ? `Fait à ${at}` : undefined
-            const mc = missed ? 'var(--pv-warn-light)' : cur ? 'var(--pv-gold-light)' : done ? 'var(--pv-soft)' : 'var(--pv-muted)'
+            const done = x.state === 'done'
+            const meta = ritualStepMeta(x, r.nowSec, r.sessionEnd, true)
+            const nc = ritualNodeColors(x.state)
             const nodeStyle: CSSProperties = {
-              border: `1.5px solid ${done || cur ? 'var(--pv-gold)' : missed ? 'rgba(var(--color-warn-rgb), 0.7)' : 'var(--pv-line-3)'}`,
-              background: done ? 'var(--pv-gold)' : cur ? 'rgba(var(--pv-gold-rgb), 0.12)' : 'var(--pv-card)',
-              color: done ? 'var(--pv-ink)' : cur ? 'var(--pv-gold-light)' : missed ? 'var(--pv-warn-light)' : 'var(--pv-muted)',
-              boxShadow: cur ? `0 0 0 ${pulseOn ? '0.45em' : '0.2em'} rgba(var(--pv-gold-rgb), 0.14)` : 'none',
+              border: `1.5px solid ${nc.border}`, background: nc.background, color: nc.color,
+              boxShadow: nc.halo ? `0 0 0 ${pulseOn ? '0.45em' : '0.2em'} rgba(var(--pv-gold-rgb), 0.14)` : 'none',
             }
             return (
               <li key={x.k} className={c.step}>
                 {i < r.steps.length - 1 && (
                   <span aria-hidden="true" className={c.stepLine} style={{ background: done ? 'rgba(var(--pv-gold-rgb), 0.7)' : 'var(--pv-line-2)' }} />
                 )}
-                {x.k === 'session' ? (
+                {x.kind === 'session' ? (
                   <span className={c.node} style={nodeStyle}><Ic name={x.icon} size="1.25em" /></span>
                 ) : (
                   <button
                     type="button" className={c.node} style={{ ...nodeStyle, cursor: 'pointer' }} aria-pressed={done}
                     aria-label={`${done ? 'Marquer comme non fait : ' : 'Marquer comme fait : '}${x.title}`}
-                    onClick={() => r.onToggle(x.k as RitualKey, !done)}
+                    onClick={() => r.onToggle(x.k, !done)}
                   >
                     <Ic name={x.icon} size="1.25em" />
                   </button>
                 )}
-                <span className={c.stepName}>{x.short}</span>
-                <span className={c.stepMeta} style={{ color: mc }} title={metaTitle}>{meta}</span>
+                <span className={c.stepName} title={x.short}>{x.short}</span>
+                <span className={c.stepMeta} style={{ color: meta.color }} title={meta.title}>{meta.text}</span>
               </li>
             )
           })}
@@ -581,8 +573,9 @@ function DayBox({ d, dateTxt, pulseOn, onOpen }: { d: CockpitProps['day']; dateT
   }, [])
 
   const now = d.nowMin
-  const past = d.blocks.filter(b => b.e <= now)
-  const upcoming = d.blocks.filter(b => b.e > now)
+  const open = (b: DayBlock) => blockOpen(b, now, b.ritual ? d.ritualStates[b.ritual] : undefined)
+  const past = d.blocks.filter(b => !open(b))
+  const upcoming = d.blocks.filter(open)
   const rowsFor = (k: number): Row[] =>
     timelineRows([...past.slice(past.length - k), ...upcoming].sort((a, b) => a.s - b.s), now, k > 0)
       .filter(r => r.type !== 'spacer' && !(r.type === 'gap' && r.start + r.minutes <= now))
@@ -595,8 +588,8 @@ function DayBox({ d, dateTxt, pulseOn, onOpen }: { d: CockpitProps['day']; dateT
 
   const blockRow = (b: DayBlock, ruler = false) => {
     const done = d.isDone(b)
-    const missed = blockMissed(b, now, done, b.ritual ? d.ritualStates[b.ritual] : undefined)
-    const { isPast, cur, fill, tag, tagC, tagBg } = blockLook(b, now, done, missed)
+    const flag = blockFlag(b, now, done, b.ritual ? d.ritualStates[b.ritual] : undefined)
+    const { isPast, cur, fill, tag, tagC, tagBg, warn } = blockLook(b, now, done, flag)
     const act = blockAction(b, now)
     return (
       <div
@@ -605,7 +598,7 @@ function DayBox({ d, dateTxt, pulseOn, onOpen }: { d: CockpitProps['day']; dateT
           background: `linear-gradient(90deg, ${catTint(b.cat, cur ? 0.34 : 0.14)} ${fill}%, ${catTint(b.cat, isPast ? 0.06 : 0.1)} ${fill}%)`,
           border: `1px solid ${cur ? 'rgba(226, 200, 154, 0.8)' : catTint(b.cat, isPast ? 0.16 : 0.32)}`,
           boxShadow: cur ? '0 0 0 0.25em rgba(var(--pv-gold-rgb), 0.1), 0 0.6em 1.9em -0.6em rgba(var(--pv-gold-rgb), 0.5)' : 'none',
-          opacity: isPast && !missed ? 0.55 : 1,
+          opacity: isPast && !warn ? 0.55 : 1,
         }}
       >
         <span className={c.mono} style={{ fontSize: '0.8em', color: cur ? 'var(--pv-gold-light)' : 'var(--pv-muted)' }}>{hm(b.s)}</span>
@@ -626,7 +619,7 @@ function DayBox({ d, dateTxt, pulseOn, onOpen }: { d: CockpitProps['day']; dateT
               type="button" className={c.checkBtn} onClick={() => d.onToggle(b)} aria-pressed={done}
               aria-label={`${done ? 'Marquer comme non fait : ' : 'Marquer comme fait : '}${b.title}`}
             >
-              <Box on={done} round warn={missed} />
+              <Box on={done} round warn={warn} />
             </button>
           )}
         </div>

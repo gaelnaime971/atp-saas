@@ -3,14 +3,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { AdminPage } from '@/lib/nav/admin-nav'
+import { adminPageFromPath } from '@/lib/nav/admin-pages'
 import {
   HOME_TZ, PARIS_TZ, MARKET_TZ, zonedParts, usMarketTimes, isTradingDay, isWeekday, nextTradingDay, addDays, weekdayOf, zonedToInstant, dayKey,
 } from '@/lib/productivity/time'
 import { usHoliday } from '@/lib/productivity/us-market-calendar'
 import { pickFocusKind, type FocusKind } from '@/lib/productivity/focus'
-import { hm, clock, human, dateLabel, DAYS_FR, MONTHS_FR, capitalize } from '@/lib/productivity/format'
+import { hm, clock, human, durTxt, dateLabel, DAYS_FR, MONTHS_FR, capitalize } from '@/lib/productivity/format'
 import { dayScore, scoreTier, streakAtLeast } from '@/lib/productivity/score'
-import { placeRitual, dayRitualSteps, stateByKey, type RitualDurations, type RitualKey } from '@/lib/productivity/ritual'
+import {
+  dayRitualSteps, stateByKey, placedForSession, defaultRitual, isSafePageUrl, pageLabel, iconCategory, BREATH_LABEL, URL_REFUSED,
+  type RitualStepDef, type RitualStepKey,
+} from '@/lib/productivity/ritual'
 import { nextOpenBlock, nextUpcomingBlock, firstFreeSlot } from '@/lib/productivity/timeline'
 import { parseQuickAdd } from '@/lib/productivity/quick-add'
 import { heartAlert, nextThreshold } from '@/lib/productivity/body'
@@ -18,14 +22,15 @@ import { toDaySamples, heartSeries, heartAt, heartSummary } from '@/lib/producti
 import { whoopSportHit, shouldMarkSportViaWhoop } from '@/lib/productivity/whoop'
 import type { BreathKind } from '@/lib/productivity/breath'
 import type { DiffusionState } from '@/lib/productivity/score'
-import { DAY_ROUTINE_BLOCKS, DEMO_SPORT } from '@/lib/productivity/demo'
+import { DAY_ROUTINE_BLOCKS } from '@/lib/productivity/demo'
 import {
   dayKeyAt, dayDiff, shiftDay, parseDayKey, mondayOf, tasksOfDay, upcomingTasks, postStates, slotState, pastWeekBars, pastScoresNewestFirst,
-  average, isClosed, putRow, restoreRow, sameRitual, samePost, sameSlot, sameDay, INBOX_CHANNELS, POST_CHANNELS,
-  type DayRow, type DayTask, type PostChannel, type ProdData, type RitualRow, type SettingsRow, type SlotRow, type TaskRow,
+  average, isClosed, putRow, restoreRow, sameMark, sameVersion, samePost, sameSlot, sameDay, INBOX_CHANNELS, POST_CHANNELS,
+  ritualDefFor, marksOf, ritualDayKind, dayRitualCounts,
+  type DayRow, type DayTask, type PostChannel, type ProdData, type RitualMarkRow, type RitualVersionRow, type SettingsRow, type SlotRow, type TaskRow,
 } from '@/lib/productivity/store'
 import {
-  loadProductivity, saveRitual, savePost, saveSlot, saveDay, saveSettings, insertTask, updateTasks, doneTaskPatch,
+  loadProductivity, saveMark, saveRitualVersion, savePost, saveSlot, saveDay, saveSettings, insertTask, updateTasks, doneTaskPatch,
   type NewTask, type TaskPatch,
 } from '@/lib/productivity/sync'
 import type { DayBlock, DialModel, HeroModel, Task, ToastState, ToastWhere } from './types'
@@ -33,7 +38,8 @@ import NowCard from './NowCard'
 import ScoreCard from './ScoreCard'
 import BodyCard, { bodyTitle, type BodyHeart } from './BodyCard'
 import DayCard from './DayCard'
-import RitualCard, { ritualStepList } from './RitualCard'
+import RitualCard, { ritualStepList, type RitualAction, type RitualStepItem } from './RitualCard'
+import RitualEditor from './RitualEditor'
 import TasksCard from './TasksCard'
 import DiffusionCard from './DiffusionCard'
 import MessagesCard from './MessagesCard'
@@ -74,11 +80,10 @@ function useCompact(): boolean {
   return useSyncExternalStore(subscribeCompact, () => window.matchMedia(COMPACT_QUERY).matches, () => false)
 }
 
-const RITUAL_KEYS: RitualKey[] = ['sport', 'med', 'routine', 'journal']
 const INBOX_KEYS = INBOX_CHANNELS
 const SAVE_ERROR = 'Pas enregistré : la modification est annulée. Vérifie ta connexion.'
 const round3 = (x: number) => Math.round(x * 1000) / 1000
-type ListKey = 'tasks' | 'rituals' | 'posts' | 'slots' | 'days'
+type ListKey = 'tasks' | 'marks' | 'versions' | 'posts' | 'slots' | 'days'
 type RowOf<K extends ListKey> = ProdData[K][number]
 const isTyping = (t: EventTarget | null) => {
   const el = t as HTMLElement | null
@@ -105,7 +110,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const [dismissAt, setDismissAt] = useState<number | null>(null)
   /** Instant (ms) d'ouverture du mode focus : FC de départ de la séance. */
   const [calmAt, setCalmAt] = useState<number | null>(null)
-  const [focus, setFocus] = useState<null | { kind: FocusKind }>(null)
+  const [focus, setFocus] = useState<null | { kind: FocusKind; stepId?: string }>(null)
   // Respiration imposée par le mode « 60 s » (cohérence), sans toucher au réglage.
   const [breathOverride, setBreathOverride] = useState<BreathKind | null>(null)
   const [closing, setClosing] = useState<null | 'form' | 'done'>(null)
@@ -125,13 +130,15 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const version = useRef(0)
   const loading = useRef(false)
   const lastLoad = useRef(0)
-  const focusCtx = useRef({ tz: HOME_TZ, medDone: false })
+  /** Pour la touche F : 1re étape « Mode focus » encore à faire, et la respiration de chaque étape. */
+  const focusCtx = useRef<{ tz: string; focusStepId: string | null; breaths: Record<string, BreathKind | undefined> }>({ tz: HOME_TZ, focusStepId: null, breaths: {} })
 
   // Cockpit (grand écran) : panneau à droite et champ d'ajout rapide du cockpit.
   const cockpit = useCockpitMode()
   const [panelState, setPanel] = useState<PanelKey | null>(null)
   // Sortie du cockpit (fenêtre réduite) : le panneau se ferme de lui-même.
-  const panel = cockpit ? panelState : null
+  // Le panneau « Modifier mon rituel » s'ouvre aussi dans la page empilée.
+  const panel = cockpit || panelState === 'rituel' ? panelState : null
   const ckQaRef = useRef<HTMLInputElement>(null)
   const panelQaRef = useRef<HTMLInputElement>(null)
   /** Mode focus ou clôture ouvert par-dessus le panneau : Échap et Tab sont pour eux. */
@@ -246,27 +253,30 @@ export default function Productivity({ firstName, onNavigate }: Props) {
       .finally(() => { pending.current-- })
   }, [])
 
-  // Sport du rituel via WHOOP : activité d'au moins 20 min aujourd'hui avant
-  // l'ouverture US, et seulement si le sport n'a pas encore de ligne ce jour-là
+  // Étape du rituel cochée par WHOOP (« À cocher » avec l'option WHOOP, la 1re
+  // s'il y en a plusieurs) : activité d'au moins 20 min aujourd'hui avant
+  // l'ouverture US, et seulement si l'étape n'a pas encore de ligne ce jour-là
   // (un choix manuel, coché ou décoché, gagne toujours).
   const whoopMarked = useRef<string | null>(null)
   useEffect(() => {
     if (!data || !dayNow || !whoopWorkouts || whoopMarked.current === dayNow) return
-    const day = parseDayKey(dayNow)
-    const sportToday = isTradingDay(day) || (isWeekday(day) && !!usHoliday(day))
-    if (!sportToday) return
+    const kind = ritualDayKind(dayNow)
+    if (kind === 'off') return
     const tz = data.settings.home_tz
-    const hit = whoopSportHit(whoopWorkouts, dayNow, tz, usMarketTimes(day, tz).open)
-    const old = data.rituals.find(r => r.day === dayNow && r.step === 'sport')
-    if (!hit || !shouldMarkSportViaWhoop(old, hit)) return
-    const row: RitualRow = { day: dayNow, step: 'sport', done: true, done_at: hit, skipped: false, source: 'whoop' }
+    const def = ritualDefFor(data.versions, dayNow, data.settings)
+    // Un jour férié, seules les étapes à heure fixe existent.
+    const step = def.steps.find(x => x.act === 'check' && x.wh && (kind === 'trading' || x.fixed))
+    if (!step) return
+    const hit = whoopSportHit(whoopWorkouts, dayNow, tz, usMarketTimes(parseDayKey(dayNow), tz).open)
+    if (!hit || !shouldMarkSportViaWhoop(marksOf(data, dayNow)[step.id], hit)) return
+    const row: RitualMarkRow = { day: dayNow, step_id: step.id, done: true, done_at: hit, skipped: false, source: 'whoop' }
     const t = setTimeout(() => {
       if (!userId.current) return
       const uidNow = userId.current
       whoopMarked.current = dayNow
-      setData(d => (d ? { ...d, rituals: putRow(d.rituals, row, sameRitual) } : d))
-      persist(() => saveRitual(supabase, uidNow, row), () => {
-        setData(d => (d ? { ...d, rituals: restoreRow(d.rituals, row, undefined, sameRitual) } : d))
+      setData(d => (d ? { ...d, marks: putRow(d.marks, row, sameMark) } : d))
+      persist(() => saveMark(supabase, uidNow, row), () => {
+        setData(d => (d ? { ...d, marks: restoreRow(d.marks, row, undefined, sameMark) } : d))
       })
     }, 0)
     return () => clearTimeout(t)
@@ -278,16 +288,19 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     keysCtx.current = { cockpit, panel: !!panel }
   })
   // Sans type précisé (bouton « Mode focus », touche F), le moment décide :
-  // méditation du rituel avant la session, respiration 60 s pendant, méditation libre sinon.
-  const openFocus = useCallback((kind?: FocusKind) => {
+  // avant la session, la 1re étape « Mode focus » du rituel pas encore faite ;
+  // respiration 60 s pendant la session ; méditation libre sinon.
+  const openFocus = useCallback((kind?: FocusKind, stepId?: string) => {
     if (!now) return
-    const p = zonedParts(now, focusCtx.current.tz)
+    const ctx = focusCtx.current
+    const p = zonedParts(now, ctx.tz)
     const day = { y: p.y, m: p.m, d: p.d }
-    const mt = usMarketTimes(day, focusCtx.current.tz)
-    const k = kind ?? pickFocusKind({ trading: isTradingDay(day), nowMin: p.h * 60 + p.mi + p.s / 60, open: mt.open, sessionEnd: mt.sessionEnd, medDone: focusCtx.current.medDone })
+    const mt = usMarketTimes(day, ctx.tz)
+    const k = kind ?? pickFocusKind({ trading: isTradingDay(day), nowMin: p.h * 60 + p.mi + p.s / 60, open: mt.open, sessionEnd: mt.sessionEnd, focusPending: !!ctx.focusStepId })
+    const sid = k === 'ritual' ? (stepId ?? ctx.focusStepId ?? undefined) : undefined
     setCalmAt(Date.now())
-    setBreathOverride(k === 'quick' ? 'coherence' : null)
-    setFocus({ kind: k })
+    setBreathOverride(k === 'quick' ? 'coherence' : sid ? ctx.breaths[sid] ?? null : null)
+    setFocus({ kind: k, stepId: sid })
   }, [now])
 
   // Raccourcis : N = ajout rapide, F = mode focus. Jamais pendant une saisie.
@@ -296,9 +309,9 @@ export default function Productivity({ firstName, onNavigate }: Props) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || isTyping(e.target) || overlayOpen) return
       const k = e.key.toLowerCase()
       if (k === 'n') {
-        // Cockpit : le champ du cockpit (rien quand un panneau est ouvert).
+        // Rien quand un panneau est ouvert ; cockpit : le champ du cockpit.
+        if (keysCtx.current.panel) return
         if (keysCtx.current.cockpit) {
-          if (keysCtx.current.panel) return
           e.preventDefault()
           ckQaRef.current?.focus()
           return
@@ -362,11 +375,11 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     patchData(d => ({ ...d, tasks: d.tasks.map(t => (ids.includes(t.id) ? { ...t, ...local } : t)) }))
     persist(() => updateTasks(supabase, ids, patch), () => patchData(d => ({ ...d, tasks: d.tasks.map(t => olds.find(o => o.id === t.id) ?? t) })))
   }
-  const dur: RitualDurations = { sport: S.sport_min, med: S.med_min, routine: S.routine_min }
-  const setDur = (d: RitualDurations) => saveSet({ sport_min: d.sport, med_min: d.med, routine_min: d.routine })
   const thr = S.stress_threshold
   const breath = breathOverride ?? S.breath
+  // Pendant une étape du rituel, le choix vaut pour cette séance (l'étape garde le sien).
   const setBreath = (b: BreathKind) => {
+    if (focus?.kind === 'ritual') { setBreathOverride(b); return }
     setBreathOverride(null)
     if (b !== S.breath) saveSet({ breath: b })
   }
@@ -388,7 +401,6 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const trading = isTradingDay(today)
   // Férié NYSE un jour de semaine : pas de session ni de journal, le sport reste.
   const holiday = isWeekday(today) ? usHoliday(today) : null
-  const sportDay = trading || !!holiday
   const mt = usMarketTimes(today, tz)
   const OPEN = mt.open
   const SEND = mt.sessionEnd
@@ -400,8 +412,11 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const nextOpenLabel = nextIsTomorrow ? 'demain' : DAYS_FR[weekdayOf(nextDay)]
   const nextOpenAt = `${nextOpenLabel} à ${hm(nextMt.open)}`
   const nextOpenSec = (zonedToInstant(nextDay, 9 * 60 + 30, MARKET_TZ).getTime() - now.getTime()) / 1000
-  const ritual = placeRitual(trading ? [OPEN] : [], dur, DEMO_SPORT.start)
-  const sessionRitual = ritual.sessions[0]
+  // Rituel du jour (sa version, ou le rituel par défaut) et celui de la prochaine séance.
+  const def = ritualDefFor(data.versions, todayK, S)
+  const dayKind = ritualDayKind(todayK)
+  const defNext = ritualDefFor(data.versions, dayKey(nextDay), S)
+  const tomorrowSteps = placedForSession(defNext.steps, nextMt.open, defNext.buffer)
   const inSession = trading && nowMin >= OPEN && nowMin < SEND
   const sessionDone = trading && nowMin >= SEND
   const dateTxt = dateLabel(p.weekday, p.d, p.m)
@@ -452,22 +467,35 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   const tasks = [...todayTasks, ...upcomingTasks(data.tasks, todayK).map(fromLater)]
   const tById = new Map(tasks.map(t => [t.id, t]))
 
-  const ritRows = data.rituals.filter(r => r.day === todayK)
-  const ritRow = (k: RitualKey) => ritRows.find(r => r.step === k)
-  const rit = Object.fromEntries(RITUAL_KEYS.map(k => [k, !!ritRow(k)?.done])) as Record<RitualKey, boolean>
-  const skip = Object.fromEntries(RITUAL_KEYS.map(k => [k, !!ritRow(k)?.skipped])) as Record<RitualKey, boolean>
-  const ritDoneAt: Partial<Record<RitualKey, string>> = Object.fromEntries(
-    ritRows.filter(r => r.done && r.done_at).map(r => [r.step, `${hmAt(r.done_at!)}${r.source === 'whoop' ? ' · via WHOOP' : ''}`]))
-  const sportViaWhoop = !!ritRow('sport')?.done && ritRow('sport')?.source === 'whoop'
-  focusCtx.current = { tz, medDone: rit.med }
+  // ─── Rituel du jour : une seule séquence pour toute la page ───────
+  const marks = marksOf(data, todayK)
+  const ritDone = (k: string) => !!marks[k]?.done
+  const ritDoneAt: Record<string, string> = Object.fromEntries(Object.entries(marks)
+    .filter(([, m]) => m.done && m.done_at)
+    .map(([k, m]) => [k, `${hmAt(m.done_at!)}${m.source === 'whoop' ? ' · via WHOOP' : ''}`]))
+  // États (en cours, « À rattraper », « Pas fait »…) lus par la frise, la carte
+  // Rituel, la carte Maintenant, le cockpit et le mode focus.
+  const rsteps = dayRitualSteps({ def, dayKind, open: OPEN, sessionEnd: SEND, marks, now: nowMin })
+  const ritState = stateByKey(rsteps)
+  const ritItems = ritualStepList(rsteps, ritDoneAt)
+  const defById: Record<string, RitualStepDef | undefined> = Object.fromEntries(def.steps.map(x => [x.id, x]))
+  const focusStep = rsteps.find(x => x.step?.act === 'focus' && (x.state === 'current' || x.state === 'pending' || x.state === 'late'))
+  focusCtx.current = { tz, focusStepId: focusStep?.k ?? null, breaths: Object.fromEntries(def.steps.map(x => [x.id, x.breath])) }
+  const whoopStep = def.steps.find(x => x.act === 'check' && x.wh)
 
   const BL: DayBlock[] = []
-  if (sportDay) {
-    BL.push({ id: 'sport', cat: 'corps', icon: 'padel', title: DEMO_SPORT.title, note: sportViaWhoop ? 'via WHOOP · avant la 1re session' : 'avant la 1re session', s: ritual.sport.s, e: ritual.sport.e, ritual: 'sport', whoop: sportViaWhoop })
+  for (const r of rsteps) {
+    if (r.kind !== 'pre' || !r.step) continue
+    const x = r.step
+    const viaWhoop = !!marks[x.id]?.done && marks[x.id]?.source === 'whoop'
+    const detail = x.note || (x.act === 'focus' ? BREATH_LABEL[x.breath ?? 'carre'] : '')
+    BL.push({
+      id: `rit-${x.id}`, cat: iconCategory(x.ico), icon: x.ico, title: stepName(x),
+      note: [viaWhoop ? 'via WHOOP' : '', detail].filter(Boolean).join(' · ') || undefined,
+      s: r.s, e: r.e, ritual: x.id, whoop: viaWhoop,
+    })
   }
-  if (trading && sessionRitual) {
-    BL.push({ id: 'med', cat: 'corps', icon: 'med', title: 'Méditation', note: 'respiration carrée', s: sessionRitual.med.s, e: sessionRitual.med.e, ritual: 'med' })
-    BL.push({ id: 'routine', cat: 'trading', icon: 'routine', title: 'Routine pré-marché', note: 'check-in, biais, niveaux, plan', s: sessionRitual.routine.s, e: sessionRitual.routine.e, ritual: 'routine' })
+  if (trading) {
     BL.push({ id: 'session', cat: 'trading', icon: 'session', title: 'Session US · NQ / YM', note: hrOn && inSession ? `live Discord · FC ${hr} bpm` : 'live Discord', s: OPEN, e: SEND, session: true })
     BL.push({ id: 'journal', cat: 'trading', icon: 'journal', title: 'Journal : noter la session', note: 'dashboard trading', s: SEND + 10, e: SEND + 25, ritual: 'journal' })
   }
@@ -490,13 +518,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     if (t.at != null) BL.push({ id: `k${t.id}`, cat: t.cat, icon: CAT[t.cat].icon, title: t.short ?? t.title, note: t.top ? 'Top 3' : 'tâche', s: t.at, e: t.at + (t.d ?? 30), taskId: t.id, top: !!t.top })
   }
   BL.sort((a, b) => a.s - b.s)
-  const journalDone = rit.journal
-  const ritDone = rit
-  // Une seule règle pour l'état des étapes du rituel (en cours, « Pas fait »…),
-  // lue par la frise, la carte Rituel et la carte Maintenant.
-  const ritState = stateByKey(dayRitualSteps({
-    ritual, dur, trading, sportDay, open: OPEN, sessionEnd: SEND, done: ritDone, skip, now: nowMin,
-  }))
+  const journalDone = ritDone('journal')
   const dayRow = data.days.find(d => d.day === todayK)
   const closedRow = isClosed(dayRow) ? dayRow : null
   const closed = closedRow
@@ -510,34 +532,63 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     data.posts.filter(r => r.day === todayK && r.state === 'pub' && r.at_min != null).map(r => [r.channel, hm(r.at_min!)]))
 
   const isDone = (b: DayBlock) =>
-    b.ritual ? !!ritDone[b.ritual]
+    b.ritual ? ritDone(b.ritual)
       : b.taskId ? !!tById.get(b.taskId)?.done
         : b.slot !== undefined ? slot > b.slot
           : b.closing ? !!closed
             : b.e <= nowMin
 
-  const setRit = (k: RitualKey, v: boolean) => {
-    const old = ritRow(k)
-    const row: RitualRow = { day: todayK, step: k, done: v, done_at: v ? new Date().toISOString() : null, skipped: v ? false : old?.skipped ?? false, source: 'manuel' }
-    saveRow('rituals', row, sameRitual, () => saveRitual(supabase, uid(), row))
+  // État du jour d'une étape (productivity_ritual_marks) : la même ligne pour toutes les vues.
+  const setRit = (k: RitualStepKey, v: boolean) => {
+    const old = marks[k]
+    const row: RitualMarkRow = { day: todayK, step_id: k, done: v, done_at: v ? new Date().toISOString() : null, skipped: v ? false : old?.skipped ?? false, source: 'manuel' }
+    saveRow('marks', row, sameMark, () => saveMark(supabase, uid(), row))
   }
-  const skipRit = (k: RitualKey) => {
-    const old = ritRow(k)
-    const row: RitualRow = { day: todayK, step: k, done: old?.done ?? false, done_at: old?.done_at ?? null, skipped: true, source: 'manuel' }
-    saveRow('rituals', row, sameRitual, () => saveRitual(supabase, uid(), row))
+  const skipRit = (k: RitualStepKey) => {
+    const old = marks[k]
+    const row: RitualMarkRow = { day: todayK, step_id: k, done: old?.done ?? false, done_at: old?.done_at ?? null, skipped: true, source: 'manuel' }
+    saveRow('marks', row, sameMark, () => saveMark(supabase, uid(), row))
+  }
+  // « Ouvrir une page » : l'étape est cochée et l'adresse s'ouvre (vérifiée encore ici).
+  const openStepPage = (x: RitualStepDef) => {
+    const url = x.url
+    if (!isSafePageUrl(url)) { showToast('hero', URL_REFUSED); return }
+    setRit(x.id, true)
+    if (url.startsWith('/')) {
+      const page = adminPageFromPath(url)
+      if (page) onNavigate(page)
+      else window.location.assign(url)
+      return
+    }
+    openLink(url)
+    showToast('hero', `« ${stepName(x)} » cochée. Ouverture de ${pageLabel(url)}…`)
+  }
+  const runStep = (x: RitualStepDef) => {
+    if (x.act === 'focus') openFocus('ritual', x.id)
+    else if (x.act === 'page') openStepPage(x)
+    else setRit(x.id, true)
+  }
+  /** Enregistre le rituel à partir d'aujourd'hui (les jours passés gardent le leur). */
+  const saveDef = (steps: RitualStepDef[] | null, buffer: number): Promise<boolean> => {
+    const row: RitualVersionRow = { valid_from: todayK, steps, buffer_min: buffer }
+    patchData(d => ({ ...d, versions: putRow(d.versions, row, sameVersion) }))
+    version.current++
+    pending.current++
+    return Promise.resolve()
+      .then(() => saveRitualVersion(supabase, uid(), row))
+      .then(() => true, () => false)
+      .finally(() => { pending.current-- })
   }
   const markTask = (id: string, v: boolean) => patchTasks([id], doneTaskPatch(v, new Date()))
   const noteSession = () => {
     setRit('journal', true)
     showToast('hero', 'Journal coché.')
   }
-  const openRoutine = () => onNavigate('trading-perso')
   const openTrading = () => onNavigate('trading-perso')
 
   // ─── Score ────────────────────────────────────────────────────────
-  const ritCount = RITUAL_KEYS.filter(k => ritDone[k]).length
-  // Un jour férié, seul le sport compte dans le rituel.
-  const ritTotal = trading ? 4 : holiday ? 1 : 4
+  // Étapes faites sur étapes pas passées, journal compris (férié : étapes à heure fixe).
+  const { done: ritCount, total: ritTotal } = dayRitualCounts(data, todayK)
   const zN = INBOX_KEYS.filter(k => zeroed[k]).length
   const live = dayScore({ ritualsDone: ritCount, ritualsTotal: ritTotal, tasks: todayTasks, diffusion: [diff.ig, diff.x, diff.dc], slotsDone: slot, channelsZeroed: zN })
   // Journée clôturée : score et piliers figés. Rouverte : de nouveau en direct.
@@ -566,12 +617,32 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   if (!hb) hb = nextOpenBlock(BL, nowMin, isDone, b => !!b.passive || (!!b.ritual && ritState[b.ritual] !== 'current'))
   if (!hb && nowMin >= 1140 && !closed) hb = BL.find(b => b.closing)
 
+  const tFirst = tomorrowSteps[0]
+  const tomorrowFirst = tFirst ? `${lowerFirst(stepName(tFirst.step))} à ${hm(tFirst.s)}` : null
+  /** Carte Maintenant d'une étape du rituel : titre, texte et boutons selon son action. */
+  const stepHero = (x: RitualStepDef): Pick<HeroModel, 'title' | 'desc' | 'primary' | 'secondary'> => {
+    const nm = stepName(x)
+    const title = nm + (x.name.trim() && nm.length <= 16 && !/session|march|ouverture/i.test(nm) ? ' avant la session' : '')
+    const desc = x.act === 'focus'
+      ? `${durTxt(x.d)} de ${BREATH_LABEL[x.breath ?? 'carre']}${x.note ? ` · ${x.note}` : ''}. Tu arrives à l’ouverture la tête claire, sans courir après le marché.`
+      : x.act === 'page'
+        ? `${x.note ? `${capitalizeFirst(x.note)} : ` : ''}${durTxt(x.d)} sur ${pageLabel(x.url)}.`
+        : `${durTxt(x.d)} prévues${x.note ? ` : ${x.note}` : ''}. Coche l’étape quand c’est fait${x.wh ? ', ou laisse WHOOP la cocher en voyant ta séance' : ''}.`
+    const primary = x.act === 'focus' ? { label: 'Commencer maintenant', icon: 'play' }
+      : x.act === 'page' ? { label: pageLabel(x.url) === 'ton dashboard trading' ? 'Ouvrir le dashboard' : 'Ouvrir la page', icon: 'ext' }
+        : { label: 'C’est fait', icon: 'check' }
+    return {
+      title, desc, primary: { ...primary, run: () => runStep(x) },
+      secondary: { label: 'Passer cette fois', run: () => { skipRit(x.id); showToast('hero', `« ${nm} » passée : elle ne compte pas dans ton score.`) } },
+    }
+  }
+
   let hero: HeroModel
   const kickNow = `MAINTENANT · ${hm(nowMin)}:${String(p.s).padStart(2, '0')}`
   if (!hb) {
     hero = {
       kick: kickNow, alert: false, title: 'Journée bouclée',
-      desc: `Repos. ${nextIsTomorrow ? 'Demain' : capitalizeFirst(nextOpenLabel)} : padel à ${hm(DEMO_SPORT.start)}, ouverture US à ${hm(nextMt.open)}.`,
+      desc: `Repos. ${nextIsTomorrow ? 'Demain' : capitalizeFirst(nextOpenLabel)} : ${tomorrowFirst ? `${tomorrowFirst}, ` : ''}ouverture US à ${hm(nextMt.open)}.`,
       cdLabel: `OUVERTURE US ${nextIsTomorrow ? 'DEMAIN' : nextOpenLabel.toUpperCase()} DANS`, cd: clock(nextOpenSec),
       primary: { label: 'Voir demain', icon: 'arrow', run: () => showToast('hero', 'La vue de demain arrive avec l’intégration.') },
       next: [],
@@ -583,14 +654,8 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     const cdLabel = late ? 'EN ATTENTE DEPUIS' : cur ? 'EN COURS · FIN DANS' : 'COMMENCE DANS'
     const cd = clock(late ? nowSec - b.e * 60 : cur ? b.e * 60 - nowSec : b.s * 60 - nowSec)
     let h: Pick<HeroModel, 'title' | 'desc' | 'primary' | 'secondary'>
-    if (b.ritual === 'sport') h = { title: 'Padel avant la session', desc: `${dur.sport} min de sport pour arriver réveillé et lucide à l’ouverture.`, primary: { label: 'C’est fait', icon: 'check', run: () => setRit('sport', true) } }
-    else if (b.ritual === 'med') h = {
-      title: 'Méditation avant la session',
-      desc: `${dur.med} min de respiration carrée. Tu arrives à l’ouverture la tête claire, sans courir après le marché.`,
-      primary: { label: 'Commencer maintenant', icon: 'play', run: () => openFocus('ritual') },
-      secondary: { label: 'Passer cette fois', run: () => { skipRit('med'); showToast('hero', 'Méditation passée : elle ne compte pas dans ton score.') } },
-    }
-    else if (b.ritual === 'routine') h = { title: 'Routine pré-marché', desc: `Check-in, biais, niveaux clés et plan du jour : ${dur.routine} min sur ton dashboard trading.`, primary: { label: 'Ouvrir ma routine', icon: 'ext', run: openRoutine } }
+    const stepDef = b.ritual && b.ritual !== 'journal' ? defById[b.ritual] : undefined
+    if (stepDef) h = stepHero(stepDef)
     else if (b.session) h = { title: 'Session US · NQ / YM', desc: 'Live Discord avec la communauté. Tes setups validés, ta perte max respectée, rien d’autre.', primary: { label: 'Rejoindre le live', icon: 'ext', run: () => showToast('hero', 'Ouverture de Discord…') } }
     else if (b.ritual === 'journal') h = {
       title: 'Note ta session',
@@ -787,14 +852,17 @@ export default function Productivity({ firstName, onNavigate }: Props) {
   }
   // Ligne « Ensuite » du mode focus : le prochain bloc à venir, jamais une heure passée.
   const focusNext = nextUpcomingBlock(BL, nowMin, isDone, b =>
-    !!b.passive || !!(b.ritual && skip[b.ritual]) || (focus?.kind === 'ritual' && b.ritual === 'med'))
+    !!b.passive || !!(b.ritual && marks[b.ritual]?.skipped) || (focus?.kind === 'ritual' && b.ritual === focus.stepId))
   const tomorrowN = calTomorrow.timed.length + calTomorrow.allDay.length
   const firstTomorrow = calTomorrow.timed.find(e => e.s > 0)
   // Rendez-vous du lendemain seulement si la ligne parle bien de demain (pas du lundi suivant un vendredi).
   const tomorrowMeetTxt = nextIsTomorrow && (calendar.status === 'ok' || calendar.fetchedAt)
     ? ` · ${tomorrowN ? `${tomorrowN} rendez-vous${firstTomorrow ? `, le premier à ${hm(firstTomorrow.s)}` : ''}` : 'aucun rendez-vous'}`
     : ''
-  const tomorrowRitual = placeRitual([nextMt.open], dur, DEMO_SPORT.start).sessions[0]
+  const tomorrowText = [
+    ...tomorrowSteps.slice(0, 2).map((x, i) => `${i ? lowerFirst(stepName(x.step)) : stepName(x.step)} ${hm(x.s)}`),
+    `ouverture US ${hm(nextMt.open)}`,
+  ].join(' · ') + tomorrowMeetTxt
 
   // ─── Cartes partagées (page empilée et panneaux du cockpit) ────────
   const toastAt = (w: ToastWhere) => (!cockpit && toast?.where === w ? toast.text : null)
@@ -855,6 +923,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
       strainSub={strainSub}
       onWhoopDisconnect={disconnectWhoop}
       heart={heartBox}
+      whoopRitualStep={whoopStep ? stepName(whoopStep) : null}
     />
   )
   const dayCard = (inPanel: boolean) => (
@@ -902,7 +971,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     />
   )
   const tradingInput = {
-    zone, routineDone: ritDone.routine, noted: journalDone, trading,
+    zone, routineDone: ritDone('routine'), noted: journalDone, trading,
     nowMin, nowSec, open: OPEN, sessionEnd: SEND, inSession,
     hrOn, hr, alertRaw: alert.raw, sessionHeart: sessionHeartTxt, weekIdx, nextOpenText,
   }
@@ -916,6 +985,27 @@ export default function Productivity({ firstName, onNavigate }: Props) {
     score: { kicker: 'SCORE DU JOUR', title: 'Ton score et ta semaine', body: () => scoreCard(true) },
     corps: { kicker: 'CORPS · WHOOP', title: bodyTitle(whoop.state, !trading), body: () => bodyCard(true) },
     messages: { kicker: 'MESSAGES · DIFFUSION', title: 'Inbox et publications', body: () => <>{messagesCard()}{diffusionCard()}</> },
+    rituel: {
+      kicker: 'RITUEL AVANT SESSION', title: 'Modifier mon rituel',
+      body: () => (
+        <RitualEditor
+          def={def}
+          defaultDef={defaultRitual({ sport: S.sport_min, med: S.med_min, routine: S.routine_min }, S.breath)}
+          open={trading ? OPEN : nextMt.open} sessionEnd={trading ? SEND : nextMt.sessionEnd}
+          onSave={saveDef}
+        />
+      ),
+    },
+  }
+  // Action de l'étape en cours (carte Rituel) : selon l'action choisie pour l'étape.
+  const ritualAction = (x: RitualStepItem): RitualAction => {
+    if (x.kind === 'session') return { label: 'Rejoindre', icon: 'ext', run: () => showToast('hero', 'Ouverture du live Discord…') }
+    if (x.kind === 'journal') return { label: 'Noter', icon: 'journal', run: noteSession }
+    const d = defById[x.k]
+    const run = () => { if (d) runStep(d) }
+    return d?.act === 'focus' ? { label: 'Commencer', icon: 'play', run }
+      : d?.act === 'page' ? { label: 'Ouvrir', icon: 'ext', run }
+        : { label: 'C’est fait', icon: 'check', run }
   }
   const openClosing = () => setClosing(closed ? 'done' : 'form')
 
@@ -928,9 +1018,8 @@ export default function Productivity({ firstName, onNavigate }: Props) {
           score={{ score, tier, pillars }}
           hi={hi} alert={alert.raw} hero={hero} dial={dial}
           ritual={{
-            steps: ritualStepList(ritual, dur, sportDay, OPEN, SEND), states: ritState, doneAt: ritDoneAt,
-            count: ritCount, total: ritTotal, sessionEnd: SEND, nowSec, emptyText: ritualEmptyText,
-            onToggle: (k, v) => setRit(k, v),
+            steps: ritItems, count: ritCount, total: ritTotal, sessionEnd: SEND, nowSec, emptyText: ritualEmptyText,
+            onToggle: (k, v) => setRit(k, v), onEdit: () => setPanel('rituel'),
           }}
           body={{ whoop: whoop.state, syncedAt: whoopOk ? hmAt(whoopOk.syncedAt) : null, strainSub, restDay: !trading, heart: heartBox }}
           day={{
@@ -946,7 +1035,7 @@ export default function Productivity({ firstName, onNavigate }: Props) {
           onFocus={() => openFocus()}
         />
       ) : (
-      <div className={s.page} aria-hidden={overlayOpen || undefined}>
+      <div className={s.page} aria-hidden={overlayOpen || !!panel || undefined}>
         <Reveal delay={0}>
           <header className={s.header}>
             <div className={s.headText}>
@@ -988,18 +1077,11 @@ export default function Productivity({ firstName, onNavigate }: Props) {
           {dayCard(false)}
           <div className={s.col} style={{ flex: '1 1 380px' }}>
             <RitualCard
-              states={ritState}
-              trading={trading} sportDay={sportDay} ritTotal={ritTotal} ritual={ritual} open={OPEN} sessionEnd={SEND} dur={dur} setDur={setDur}
-              done={ritDone} doneAt={ritDoneAt} nowMin={nowMin} nowSec={nowSec} pulseOn={pulseOn}
-              nextOpenText={ritualEmptyText}
+              steps={ritItems} count={ritCount} total={ritTotal} sessionEnd={SEND} nowSec={nowSec} pulseOn={pulseOn}
+              buffer={def.buffer} trading={trading} emptyText={ritualEmptyText}
               onToggle={(k, v) => setRit(k, v)}
-              actions={{
-                sport: () => setRit('sport', true),
-                med: () => openFocus('ritual'),
-                routine: openRoutine,
-                session: () => showToast('hero', 'Ouverture du live Discord…'),
-                journal: noteSession,
-              }}
+              action={ritualAction}
+              onEdit={() => setPanel('rituel')}
             />
             {tasksCard(qaRef)}
           </div>
@@ -1022,7 +1104,9 @@ export default function Productivity({ firstName, onNavigate }: Props) {
 
       {focus && (
         <FocusOverlay
-          kind={focus.kind} totalSec={focus.kind === 'quick' ? 60 : dur.med * 60} breath={breath} setBreath={setBreath}
+          kind={focus.kind} stepName={focus.stepId ? stepName(defById[focus.stepId]) : undefined}
+          totalSec={focus.kind === 'quick' ? 60 : (focus.kind === 'ritual' && focus.stepId ? defById[focus.stepId]?.d ?? S.med_min : S.med_min) * 60}
+          breath={breath} setBreath={setBreath}
           hrOn={hrOn} hr={hr} hrStart={(calmAt != null ? heartAt(heart.samples, calmAt) : null) ?? hr}
           hrSeries={atLeast2(heartSeries(heart.samples, nowMs, 30, 2))}
           nextText={focusNext ? `Ensuite : ${lowerFirst(focusNext.title)} à ${hm(focusNext.s)}${trading && nowMin < OPEN && !focusNext.session ? ` · ouverture US à ${hm(OPEN)}` : ''}` : null}
@@ -1035,8 +1119,13 @@ export default function Productivity({ firstName, onNavigate }: Props) {
             } else if (focus.kind === 'free') {
               showToast('hero', 'Méditation libre terminée.')
             } else {
-              setRit('med', true)
-              showToast('hero', 'Méditation faite. Prochaine étape : ta routine pré-marché.')
+              // Étape « Mode focus » du rituel : cochée à la fin.
+              const sid = focus.stepId
+              const st = sid ? defById[sid] : undefined
+              if (sid) setRit(sid, true)
+              const at = rsteps.find(r => r.k === sid)?.s ?? -1
+              const nxt = rsteps.find(r => r.kind === 'pre' && r.s > at && r.k !== sid && !ritDone(r.k))
+              showToast('hero', `${st ? `« ${stepName(st)} » faite.` : 'Bien joué.'}${nxt?.step ? ` Prochaine étape : ${lowerFirst(stepName(nxt.step))}.` : ''}`)
             }
           }}
         />
@@ -1055,7 +1144,8 @@ export default function Productivity({ firstName, onNavigate }: Props) {
           openTasks={todayTasks.filter(t => !t.done)}
           average={pastAvg}
           initial={{ energy: dayRow?.energy ?? 0, victory: dayRow?.victory ?? '' }}
-          tomorrowText={`Padel ${hm(DEMO_SPORT.start)} · méditation ${hm(tomorrowRitual.med.s)} · ouverture US ${hm(nextMt.open)}${tomorrowMeetTxt}`}
+          tomorrowText={tomorrowText}
+          tomorrowFirst={tomorrowFirst}
           tomorrowLabel={nextIsTomorrow ? 'Demain' : capitalizeFirst(nextOpenLabel)}
           closed={closed}
           onCloseDay={closeDay}
@@ -1081,6 +1171,11 @@ const WHOOP_RETURN: Record<string, string> = {
 
 function openLink(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+/** Nom affiché d'une étape (jamais vide). */
+function stepName(x: RitualStepDef | undefined) {
+  return x?.name.trim() || 'Étape sans nom'
 }
 
 function lowerFirst(x: string) {

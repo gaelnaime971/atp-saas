@@ -3,8 +3,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ScoreTierKey } from '@/lib/productivity/score'
-import { DEMO_SPORT } from '@/lib/productivity/demo'
-import { hm } from '@/lib/productivity/format'
 import type { Task } from './types'
 import { Icon, catColor } from './parts'
 import { tierStyle } from './ScoreCard'
@@ -25,6 +23,8 @@ interface Props {
   /** Formulaire déjà rempli (journée rouverte). */
   initial: { energy: number; victory: string }
   tomorrowLabel: string
+  /** 1re étape du rituel de demain (« padel à 07:00 »), sinon null. */
+  tomorrowFirst: string | null
   tomorrowText: string
   closed: null | { score: number; moved: number; aside: number; at: string }
   onCloseDay: (rep: Record<string, Choice>, energy: number, victory: string) => void
@@ -154,7 +154,7 @@ export default function ClosingSheet(p: Props) {
             </div>
             <h2 id="pv-clo-t" className={s.sheetTitle}>Journée clôturée.</h2>
             <p style={{ margin: 0, maxWidth: 440, fontSize: 15, lineHeight: 1.6, color: 'var(--pv-soft)' }}>
-              Clôturée à {p.closed?.at ?? p.nowHm}. {p.closed?.moved ? `${p.closed.moved} ${p.closed.moved > 1 ? 'tâches reviendront' : 'tâche reviendra'} demain. ` : ''}{p.closed?.aside ? `${p.closed.aside} ${p.closed.aside > 1 ? 'tâches mises' : 'tâche mise'} de côté dans le kanban. ` : ''}Repos : {p.tomorrowLabel.toLowerCase()}, padel à {hm(DEMO_SPORT.start)}.
+              Clôturée à {p.closed?.at ?? p.nowHm}. {p.closed?.moved ? `${p.closed.moved} ${p.closed.moved > 1 ? 'tâches reviendront' : 'tâche reviendra'} demain. ` : ''}{p.closed?.aside ? `${p.closed.aside} ${p.closed.aside > 1 ? 'tâches mises' : 'tâche mise'} de côté dans le kanban. ` : ''}Repos : {p.tomorrowLabel.toLowerCase()}{p.tomorrowFirst ? `, ${p.tomorrowFirst}` : ''}.
             </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 10 }}>
               <button type="button" data-autofocus className={s.btnGold} style={{ height: 48, padding: '0 22px', fontSize: 15 }} onClick={p.onClose}>Fermer</button>

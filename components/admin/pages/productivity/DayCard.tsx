@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { timelineRows, mapPercent, blockMissed } from '@/lib/productivity/timeline'
+import { timelineRows, mapPercent, blockFlag, blockOpen } from '@/lib/productivity/timeline'
 import { hm, durTxt, human } from '@/lib/productivity/format'
 import { DEMO_CANDLES } from '@/lib/productivity/demo'
 import type { RitualStepKey, RitualStepState } from '@/lib/productivity/ritual'
@@ -42,14 +42,15 @@ export const blockCheckable = (b: DayBlock) => !!(b.ritual || b.taskId)
  * Aspect d'un bloc de la frise (en cours, passé, remplissage, étiquette).
  * Partagé par la carte Journée et le cockpit.
  */
-export function blockLook(b: DayBlock, now: number, done: boolean, missed: boolean) {
+export function blockLook(b: DayBlock, now: number, done: boolean, flag: 'missed' | 'late' | null) {
   const isPast = b.e <= now
   const cur = b.s <= now && now < b.e
   const fill = cur ? Math.round(((now - b.s) / (b.e - b.s)) * 100) : isPast ? 100 : 0
-  const tag = cur ? 'EN COURS' : missed ? 'PAS FAIT' : b.top ? 'TOP 3' : b.meet ? 'GOOGLE' : b.whoop && done ? 'WHOOP' : ''
-  const tagC = cur || b.top ? 'var(--pv-gold-light)' : missed ? 'var(--pv-warn-light)' : b.whoop ? 'var(--color-cat-corps)' : 'var(--color-cat-business)'
-  const tagBg = cur || b.top ? 'rgba(var(--pv-gold-rgb), 0.12)' : missed ? 'rgba(var(--color-warn-rgb), 0.12)' : b.whoop ? 'rgba(var(--color-cat-corps-rgb), 0.12)' : 'rgba(var(--color-cat-business-rgb), 0.1)'
-  return { isPast, cur, fill, tag, tagC, tagBg }
+  const warn = !cur && !!flag
+  const tag = cur ? 'EN COURS' : flag === 'missed' ? 'PAS FAIT' : flag === 'late' ? 'À RATTRAPER' : b.top ? 'TOP 3' : b.meet ? 'GOOGLE' : b.whoop && done ? 'WHOOP' : ''
+  const tagC = cur || b.top ? 'var(--pv-gold-light)' : warn ? 'var(--pv-warn-light)' : b.whoop ? 'var(--color-cat-corps)' : 'var(--color-cat-business)'
+  const tagBg = cur || b.top ? 'rgba(var(--pv-gold-rgb), 0.12)' : warn ? 'rgba(var(--color-warn-rgb), 0.12)' : b.whoop ? 'rgba(var(--color-cat-corps-rgb), 0.12)' : 'rgba(var(--color-cat-business-rgb), 0.1)'
+  return { isPast, cur, fill, tag, tagC, tagBg, warn }
 }
 
 /** Action d'un bloc à venir : visio, live, créneau messages. null sinon. */
@@ -77,22 +78,23 @@ export default function DayCard(p: Props) {
   const [showAll, setShowAll] = useState(false)
   const now = p.nowMin
   const checkable = blockCheckable
-  const past = p.blocks.filter(b => b.e <= now)
+  const open = (b: DayBlock) => blockOpen(b, now, b.ritual ? p.ritualStates[b.ritual] : undefined)
+  const past = p.blocks.filter(b => !open(b))
   const pastChk = past.filter(checkable)
-  const visAll = showPast ? p.blocks : p.blocks.filter(b => b.e > now)
+  const visAll = showPast ? p.blocks : p.blocks.filter(open)
   const vis = p.compact && !showAll ? visAll.slice(0, 5) : visAll
   const moreN = visAll.length - vis.length
   const rows = timelineRows(vis, now, showPast)
 
   const blockRow = (b: DayBlock) => {
     const done = p.isDone(b)
-    const missed = blockMissed(b, now, done, b.ritual ? p.ritualStates[b.ritual] : undefined)
-    const { isPast, cur, fill, tag, tagC, tagBg } = blockLook(b, now, done, missed)
+    const flag = blockFlag(b, now, done, b.ritual ? p.ritualStates[b.ritual] : undefined)
+    const { isPast, cur, fill, tag, tagC, tagBg, warn } = blockLook(b, now, done, flag)
     const act = blockAction(b, now)
     const hasAct = !p.compact && !!act
     const icon = b.icon || CAT[b.cat].icon
     return (
-      <div key={b.id} className={s.blockRow} style={{ opacity: isPast && !missed ? 0.55 : 1 }}>
+      <div key={b.id} className={s.blockRow} style={{ opacity: isPast && !warn ? 0.55 : 1 }}>
         <span className={s.mono} style={{ paddingTop: 10, fontSize: 12, color: cur ? 'var(--pv-gold-light)' : 'var(--pv-muted)' }}>{hm(b.s)}</span>
         <span
           aria-hidden="true" className={s.capsule}
@@ -134,7 +136,7 @@ export default function DayCard(p: Props) {
           {checkable(b) && (
             <button type="button" className={s.check} style={{ margin: '-2px -8px 0 0' }} onClick={() => p.onToggle(b)} aria-pressed={done}
               aria-label={`${done ? 'Marquer comme non fait : ' : 'Marquer comme fait : '}${b.title}`}>
-              <Check on={done} warn={missed} />
+              <Check on={done} warn={warn} />
             </button>
           )}
         </div>

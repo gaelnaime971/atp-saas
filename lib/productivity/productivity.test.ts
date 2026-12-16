@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { usMarketTimes, zonedParts, zonedToInstant, nextTradingDay, HOME_TZ, MARKET_TZ } from './time'
 import { hm, durTxt, clock, human, dateLabel, groupDigits } from './format'
 import { dayScore, scoreTier, tasksPillar, streakAtLeast, capProgress, daysInMonth } from './score'
-import { placeRitual, ritualBefore, stepDuration, DEFAULT_DURATIONS } from './ritual'
+import { placeDay, placedForSession, defaultRitual, nextDuration, DEFAULT_DURATIONS } from './ritual'
 import { timelineRows, firstFreeSlot, nextOpenBlock, GAP_MIN, PLAN_MIN } from './timeline'
 import { parseQuickAdd } from './quick-add'
 import { recoveryZone, forcesPrudence, heartAlert, nextThreshold, checkinPrefill, type HeartSample } from './body'
@@ -102,33 +102,33 @@ describe('score du jour', () => {
   })
 })
 
-describe('placement automatique du rituel', () => {
+describe('placement automatique du rituel (rituel par défaut)', () => {
+  const span = (steps: ReturnType<typeof placedForSession>, id: string) => {
+    const p = steps.find(x => x.step.id === id)!
+    return [hm(p.s), hm(p.e)]
+  }
   it('tout finit 10 min avant l’ouverture', () => {
-    const r = ritualBefore(630, DEFAULT_DURATIONS)
-    expect([hm(r.routine.s), hm(r.routine.e)]).toEqual(['09:55', '10:20'])
-    expect([hm(r.med.s), hm(r.med.e)]).toEqual(['09:45', '09:55'])
+    const r = placedForSession(defaultRitual(DEFAULT_DURATIONS).steps, 630, 10)
+    expect(span(r, 'routine')).toEqual(['09:55', '10:20'])
+    expect(span(r, 'med')).toEqual(['09:45', '09:55'])
   })
   it('se recale quand une durée change ou que l’ouverture passe à 9:30', () => {
-    const r = ritualBefore(570, { ...DEFAULT_DURATIONS, routine: 40, med: 20 })
-    expect(hm(r.routine.e)).toBe('09:20')
-    expect(hm(r.routine.s)).toBe('08:40')
-    expect(hm(r.med.s)).toBe('08:20')
+    const r = placedForSession(defaultRitual({ ...DEFAULT_DURATIONS, routine: 40, med: 20 }).steps, 570, 10)
+    expect(span(r, 'routine')).toEqual(['08:40', '09:20'])
+    expect(span(r, 'med')).toEqual(['08:20', '08:40'])
   })
-  it('sport gardé à son heure, avancé s’il déborde sur la méditation', () => {
-    const ok = placeRitual([630], DEFAULT_DURATIONS, 420)
-    expect([hm(ok.sport.s), hm(ok.sport.e)]).toEqual(['07:00', '07:50'])
-    const tight = placeRitual([480], { sport: 90, med: 20, routine: 40 }, 420)
-    // routine 07:30–07:50, méditation 07:10–07:30 → sport 05:40–07:10
-    expect(hm(tight.sport.e)).toBe(hm(tight.sessions[0].med.s))
+  it('padel à son heure fixe, 07:00', () => {
+    expect(span(placedForSession(defaultRitual(DEFAULT_DURATIONS).steps, 630, 10), 'sport')).toEqual(['07:00', '07:50'])
   })
-  it('une 2e session a aussi méditation et routine avant elle', () => {
-    const r = placeRitual([900, 630], DEFAULT_DURATIONS, 420)
-    expect(r.sessions.map(s => hm(s.routine.e))).toEqual(['10:20', '14:50'])
+  it('une 2e session a aussi méditation et routine avant elle, le padel reste unique', () => {
+    const r = placeDay(defaultRitual(DEFAULT_DURATIONS).steps, [900, 630], 10)
+    expect(r.sessions.map(s => hm(s.steps.find(x => x.step.id === 'routine')!.e))).toEqual(['10:20', '14:50'])
+    expect(r.fixed.map(x => x.step.id)).toEqual(['sport'])
   })
   it('réglage des durées par paliers, bloqué aux bornes', () => {
-    expect(stepDuration('med', 10, 1)).toBe(15)
-    expect(stepDuration('med', 5, -1)).toBe(5)
-    expect(stepDuration('routine', 40, 1)).toBe(40)
+    expect(nextDuration(10, 1)).toBe(15)
+    expect(nextDuration(5, -1)).toBe(5)
+    expect(nextDuration(120, 1)).toBe(120)
   })
 })
 

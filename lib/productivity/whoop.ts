@@ -159,10 +159,11 @@ export function whoopSportHit(workouts: WhoopToday['workouts'], day: string, tz:
 }
 
 /**
- * Faut-il écrire le sport « fait via WHOOP » ? Seulement s'il n'y a encore
- * aucune ligne pour le sport ce jour-là : un choix manuel (coché, décoché ou
- * passé, source « manuel » ou ancienne ligne sans source) gagne toujours.
+ * Faut-il écrire l'étape « faite via WHOOP » (l'étape « À cocher » avec
+ * l'option WHOOP) ? Seulement s'il n'y a encore aucune ligne pour elle ce
+ * jour-là : un choix manuel (coché, décoché ou passé, source « manuel » ou
+ * ancienne ligne sans source) gagne toujours.
  */
-export function shouldMarkSportViaWhoop(row: RitualRow | undefined, hitEnd: string | null): boolean {
+export function shouldMarkSportViaWhoop(row: Pick<RitualRow, 'done'> | undefined, hitEnd: string | null): boolean {
   return !!hitEnd && !row
 }

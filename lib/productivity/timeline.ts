@@ -94,9 +94,9 @@ export function nextUpcomingBlock<B extends TimeSpan>(
 
 /**
  * « Pas fait » dans la frise. Étape du rituel : uniquement si son état
- * (ritualStepStates, via dayRitualSteps) est « missed » — une étape ratée
- * avant l'ouverture reste neutre jusqu'à l'ouverture US. Tâche : passée et
- * pas faite.
+ * (ritualStepStates, via dayRitualSteps) est « missed » : une étape ratée
+ * avant l'ouverture est « À rattraper » (blockFlag), pas « Pas fait ».
+ * Tâche : passée et pas faite.
  */
 export function blockMissed(
   b: TimeSpan & { ritual?: string; taskId?: string },
@@ -106,4 +106,23 @@ export function blockMissed(
 ): boolean {
   if (b.ritual) return ritualState === 'missed'
   return !!b.taskId && b.e <= now && !done
+}
+
+/**
+ * Bloc encore affiché dans « Ma journée » sans déplier le passé : pas encore
+ * fini, ou étape du rituel « À rattraper » (finie avant l'ouverture, pas faite).
+ */
+export function blockOpen(b: TimeSpan & { ritual?: string }, now: number, ritualState?: string): boolean {
+  return b.e > now || (!!b.ritual && ritualState === 'late')
+}
+
+/** Signal orange d'un bloc : « Pas fait », « À rattraper » (étape du rituel avant l'ouverture), ou rien. */
+export function blockFlag(
+  b: TimeSpan & { ritual?: string; taskId?: string },
+  now: number,
+  done: boolean,
+  ritualState?: string,
+): 'missed' | 'late' | null {
+  if (blockMissed(b, now, done, ritualState)) return 'missed'
+  return b.ritual && ritualState === 'late' ? 'late' : null
 }

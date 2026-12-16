@@ -8,11 +8,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   DEFAULT_SETTINGS, shiftDay,
-  type DayKey, type DayRow, type PostRow, type ProdData, type RitualRow, type SettingsRow, type SlotRow, type TaskRow,
+  type DayKey, type DayRow, type PostRow, type ProdData, type RitualMarkRow, type RitualRow, type RitualVersionRow, type SettingsRow, type SlotRow, type TaskRow,
 } from './store'
+import { BUFFER_OPTIONS, DEFAULT_BUFFER, cleanStep, parseSteps, ritualProblem, type RitualStepDef } from './ritual'
 
 const TASK_COLS = 'id, title, category, priority, top3, planned_date, planned_min, duration_min, done, done_at, abandoned_at'
 const RITUAL_COLS = 'day, step, done, done_at, skipped, source'
+const MARK_COLS = 'day, step_id, done, done_at, skipped, source'
+const VERSION_COLS = 'valid_from, steps, buffer_min'
 const POST_COLS = 'day, channel, state, at_min'
 const SLOT_COLS = 'day, slot, done, done_at, channels_zeroed'
 const DAY_COLS = 'day, closed_at, score, pillar_rituals, pillar_tasks, pillar_diffusion, pillar_messages, energy, victory, moved_count, abandoned_count'
@@ -34,7 +37,7 @@ const num = (x: unknown): number | null => (x == null ? null : Number(x))
  */
 export async function loadProductivity(sb: SupabaseClient, aroundDay: DayKey): Promise<{ data: ProdData; userId: string }> {
   const since = shiftDay(aroundDay, -HISTORY_DAYS)
-  const [user, settings, tasks, rituals, posts, slots, days] = await Promise.all([
+  const [user, settings, tasks, rituals, marks, versions, posts, slots, days] = await Promise.all([
     sb.auth.getUser(),
     sb.from('productivity_settings').select(SETTINGS_COLS).maybeSingle(),
     sb.from('admin_tasks').select(TASK_COLS)
@@ -43,6 +46,9 @@ export async function loadProductivity(sb: SupabaseClient, aroundDay: DayKey): P
       .or(`and(done.eq.false,abandoned_at.is.null),planned_date.gte.${since},done_at.gte.${since}`)
       .limit(2000),
     sb.from('productivity_rituals').select(RITUAL_COLS).gte('day', since),
+    sb.from('productivity_ritual_marks').select(MARK_COLS).gte('day', since),
+    // Toutes les versions (peu de lignes) : celle d'avant la fenêtre vaut encore.
+    sb.from('productivity_ritual_versions').select(VERSION_COLS).order('valid_from', { ascending: true }).limit(1000),
     sb.from('productivity_posts').select(POST_COLS).gte('day', since),
     sb.from('productivity_inbox_slots').select(SLOT_COLS).gte('day', since),
     sb.from('productivity_days').select(DAY_COLS).gte('day', since),
@@ -56,6 +62,12 @@ export async function loadProductivity(sb: SupabaseClient, aroundDay: DayKey): P
       settings: { ...DEFAULT_SETTINGS, ...(st ?? {}), month_goal: num(st?.month_goal) },
       tasks: (must(tasks, 'tâches') as TaskRow[]).map(t => ({ ...t, priority: Number(t.priority ?? 0), top3: !!t.top3, done: !!t.done })),
       rituals: must(rituals, 'rituel') as RitualRow[],
+      marks: must(marks, 'rituel du jour') as RitualMarkRow[],
+      versions: (must(versions, 'définition du rituel') as { valid_from: DayKey; steps: unknown; buffer_min: unknown }[]).map(v => ({
+        valid_from: v.valid_from,
+        steps: parseSteps(v.steps),
+        buffer_min: BUFFER_OPTIONS.includes(Number(v.buffer_min)) ? Number(v.buffer_min) : DEFAULT_BUFFER,
+      })),
       posts: must(posts, 'diffusion') as PostRow[],
       slots: (must(slots, 'messages') as SlotRow[]).map(r => ({ ...r, channels_zeroed: r.channels_zeroed ?? [] })),
       days: (must(days, 'clôtures') as DayRow[]).map(d => ({
@@ -75,8 +87,20 @@ async function upsert(sb: SupabaseClient, table: string, row: object, onConflict
   if (!r.data?.length) throw new Error(`${table} : écriture refusée`)
 }
 
-export const saveRitual = (sb: SupabaseClient, userId: string, r: RitualRow) =>
-  upsert(sb, 'productivity_rituals', { user_id: userId, ...r }, 'user_id,day,step')
+export const saveMark = (sb: SupabaseClient, userId: string, r: RitualMarkRow) =>
+  upsert(sb, 'productivity_ritual_marks', { user_id: userId, ...r }, 'user_id,day,step_id')
+
+/**
+ * Enregistre le rituel à partir du jour `r.valid_from` (une version par jour
+ * de départ : les jours passés gardent la leur). Vérifié ici, puis par la
+ * base (productivity_ritual_steps_ok) : 5 étapes max, longueurs, adresses.
+ */
+export async function saveRitualVersion(sb: SupabaseClient, userId: string, r: RitualVersionRow) {
+  const steps: RitualStepDef[] | null = r.steps ? r.steps.map(cleanStep) : null
+  const problem = steps ? ritualProblem({ steps, buffer: r.buffer_min }) : BUFFER_OPTIONS.includes(r.buffer_min) ? null : 'Marge invalide.'
+  if (problem) throw new Error(`rituel : ${problem}`)
+  await upsert(sb, 'productivity_ritual_versions', { user_id: userId, valid_from: r.valid_from, steps, buffer_min: r.buffer_min }, 'user_id,valid_from')
+}
 
 export const savePost = (sb: SupabaseClient, userId: string, r: PostRow) =>
   upsert(sb, 'productivity_posts', { user_id: userId, ...r }, 'user_id,day,channel')

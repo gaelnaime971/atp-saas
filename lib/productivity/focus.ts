@@ -1,6 +1,7 @@
 /**
  * Mode focus : ce que lance le bouton « Mode focus » (ou la touche F) selon le moment.
- *  - avant la session, méditation pas encore faite → la méditation du rituel (elle coche l'étape) ;
+ *  - avant la session, s'il reste une étape « Mode focus » du rituel à faire →
+ *    la 1re d'entre elles (elle prend le nom et la durée de l'étape, et la coche à la fin) ;
  *  - pendant la session → la respiration anti-stress de 60 s ;
  *  - le reste du temps → une méditation libre, qui ne coche rien.
  */
@@ -14,17 +15,19 @@ export interface FocusMoment {
   nowMin: number
   open: number
   sessionEnd: number
-  medDone: boolean
+  /** Une étape « Mode focus » du rituel reste à faire aujourd'hui (ni faite, ni passée). */
+  focusPending: boolean
 }
 
 export function pickFocusKind(m: FocusMoment): FocusKind {
-  if (m.trading && m.nowMin < m.open && !m.medDone) return 'ritual'
+  if (m.trading && m.nowMin < m.open && m.focusPending) return 'ritual'
   if (m.trading && m.nowMin >= m.open && m.nowMin < m.sessionEnd) return 'quick'
   return 'free'
 }
 
-export const FOCUS_TITLE: Record<FocusKind, string> = {
-  ritual: 'MODE FOCUS · MÉDITATION AVANT LA SESSION',
-  quick: 'RESPIRATION ANTI-STRESS · 60 S',
-  free: 'MODE FOCUS · MÉDITATION LIBRE',
+/** Titre du mode focus ; pour une étape du rituel, son nom. */
+export function focusTitle(kind: FocusKind, stepName?: string): string {
+  if (kind === 'quick') return 'RESPIRATION ANTI-STRESS · 60 S'
+  if (kind === 'free') return 'MODE FOCUS · MÉDITATION LIBRE'
+  return `MODE FOCUS · ${(stepName || 'Étape').toUpperCase()} AVANT LA SESSION`
 }

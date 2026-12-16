@@ -11,8 +11,8 @@ import { zonedParts, addDays, dayKey, isTradingDay, isWeekday, weekdayOf, HOME_T
 import { usHoliday } from './us-market-calendar'
 import { dayScore, type DiffusionState } from './score'
 import type { TaskCategory } from './quick-add'
-import type { RitualKey } from './ritual'
-import { DEFAULT_DURATIONS } from './ritual'
+import type { RitualKey, RitualDef, RitualDayKind, RitualStepDef } from './ritual'
+import { DEFAULT_DURATIONS, DEFAULT_BUFFER, defaultRitual, ritualCounts } from './ritual'
 import { DEFAULT_THRESHOLD } from './body'
 import type { BreathKind } from './breath'
 
@@ -52,6 +52,31 @@ export interface RitualRow {
   skipped: boolean
   /** « manuel » (ou absent, anciennes lignes) : choix à la main ; « whoop » : coché par une activité WHOOP. */
   source?: 'manuel' | 'whoop' | null
+}
+
+/**
+ * État du jour d'une étape du rituel (productivity_ritual_marks), pour
+ * toutes les étapes, même nouvelles. Les lignes de productivity_rituals
+ * (avant le rituel modifiable) restent lues : pour un même jour et une même
+ * étape, la ligne d'ici gagne.
+ */
+export interface RitualMarkRow {
+  day: DayKey
+  step_id: string
+  done: boolean
+  done_at: string | null
+  skipped: boolean
+  source?: 'manuel' | 'whoop' | null
+}
+
+/**
+ * Version du rituel (productivity_ritual_versions) : le rituel d'un jour J
+ * est la dernière version dont valid_from <= J. steps null = rituel par défaut.
+ */
+export interface RitualVersionRow {
+  valid_from: DayKey
+  steps: RitualStepDef[] | null
+  buffer_min: number
 }
 
 export interface PostRow {
@@ -108,7 +133,10 @@ export const DEFAULT_SETTINGS: SettingsRow = {
 export interface ProdData {
   settings: SettingsRow
   tasks: TaskRow[]
+  /** Lignes d'avant le rituel modifiable (historique). */
   rituals: RitualRow[]
+  marks: RitualMarkRow[]
+  versions: RitualVersionRow[]
   posts: PostRow[]
   slots: SlotRow[]
   days: DayRow[]
@@ -195,11 +223,59 @@ export function upcomingTasks(rows: readonly TaskRow[], today: DayKey): TaskRow[
 
 // ─── Rituel, diffusion, messages d'un jour ────────────────────────────
 
-/** Étapes du rituel qui comptent ce jour-là (férié NYSE en semaine : le sport seul). */
+/**
+ * Ancienne règle (jours d'avant le rituel modifiable) : étapes qui comptent
+ * ce jour-là (férié NYSE en semaine : le sport seul).
+ */
 export function ritualKeysFor(day: DayKey): RitualKey[] {
   const cd = parseDayKey(day)
   if (!isTradingDay(cd) && isWeekday(cd) && usHoliday(cd)) return ['sport']
   return ['sport', 'med', 'routine', 'journal']
+}
+
+/** Jour de bourse, férié NYSE en semaine, ou autre jour. */
+export function ritualDayKind(day: DayKey): RitualDayKind {
+  const cd = parseDayKey(day)
+  if (isTradingDay(cd)) return 'trading'
+  return isWeekday(cd) && usHoliday(cd) ? 'holiday' : 'off'
+}
+
+/** Version du rituel qui vaut pour ce jour-là (la dernière commencée avant ou ce jour-là). */
+export function versionFor(versions: readonly RitualVersionRow[], day: DayKey): RitualVersionRow | undefined {
+  let best: RitualVersionRow | undefined
+  for (const v of versions) if (v.valid_from <= day && (!best || v.valid_from > best.valid_from)) best = v
+  return best
+}
+
+/** Rituel d'un jour : sa version, sinon le rituel par défaut (durées réglées). */
+export function ritualDefFor(versions: readonly RitualVersionRow[], day: DayKey, settings: Pick<SettingsRow, 'sport_min' | 'med_min' | 'routine_min' | 'breath'>): RitualDef {
+  const v = versionFor(versions, day)
+  const base = defaultRitual({ sport: settings.sport_min, med: settings.med_min, routine: settings.routine_min }, settings.breath)
+  return { steps: v?.steps ?? base.steps, buffer: v?.buffer_min ?? DEFAULT_BUFFER }
+}
+
+export interface StepMark {
+  done: boolean
+  done_at: string | null
+  skipped: boolean
+  source?: 'manuel' | 'whoop' | null
+}
+
+/** État du jour de chaque étape : anciennes lignes, puis nouvelles (qui gagnent). */
+export function marksOf(data: Pick<ProdData, 'rituals'> & Partial<Pick<ProdData, 'marks'>>, day: DayKey): Record<string, StepMark> {
+  const out: Record<string, StepMark> = {}
+  for (const r of data.rituals) if (r.day === day) out[r.step] = { done: r.done, done_at: r.done_at, skipped: r.skipped, source: r.source }
+  for (const r of data.marks ?? []) if (r.day === day) out[r.step_id] = { done: r.done, done_at: r.done_at, skipped: r.skipped, source: r.source }
+  return out
+}
+
+/**
+ * Le jour suit-il la règle du rituel modifiable ? Oui s'il a une ligne
+ * d'état nouvelle ou une version de rituel ; sinon (jours d'avant), il
+ * garde l'ancienne règle : son score ne change pas.
+ */
+export function usesRitualV2(data: Partial<Pick<ProdData, 'marks' | 'versions'>>, day: DayKey): boolean {
+  return (data.marks ?? []).some(r => r.day === day) || !!versionFor(data.versions ?? [], day)
 }
 
 export function postStates(rows: readonly PostRow[], day: DayKey): Record<PostChannel, DiffusionState> {
@@ -223,21 +299,44 @@ export function slotState(rows: readonly SlotRow[], day: DayKey): { slot: number
 // ─── Score recalculé depuis les données enregistrées ──────────────────
 
 /**
+ * Pilier Rituel d'un jour (faites / comptées). Une seule règle pour le score
+ * en direct et les jours passés recalculés :
+ *  - rituel modifiable (le jour a une ligne d'état nouvelle ou une version) :
+ *    étapes faites sur étapes pas passées, journal compris ;
+ *  - sinon (jours d'avant) : l'ancienne règle, pour que leur score ne bouge pas.
+ */
+export function dayRitualCounts(
+  data: Pick<ProdData, 'rituals'> & Partial<Pick<ProdData, 'marks' | 'versions' | 'settings'>>,
+  day: DayKey,
+): { done: number; total: number } {
+  if (usesRitualV2(data, day)) {
+    return ritualCounts(ritualDefFor(data.versions ?? [], day, data.settings ?? DEFAULT_SETTINGS), ritualDayKind(day), marksOf(data, day))
+  }
+  const keys = ritualKeysFor(day)
+  const rits = data.rituals.filter(r => r.day === day)
+  return { done: keys.filter(k => rits.some(r => r.step === k && r.done)).length, total: keys.length }
+}
+
+/**
  * Score d'un jour, recalculé depuis les lignes enregistrées (même formule
  * que le score en direct). null si rien n'a été enregistré ce jour-là.
  */
-export function storedDayScore(data: Pick<ProdData, 'tasks' | 'rituals' | 'posts' | 'slots'>, day: DayKey, tz: string, today: DayKey) {
+export function storedDayScore(
+  data: Pick<ProdData, 'tasks' | 'rituals' | 'posts' | 'slots'> & Partial<Pick<ProdData, 'marks' | 'versions' | 'settings'>>,
+  day: DayKey, tz: string, today: DayKey,
+) {
   const tasks = tasksOfDay(data.tasks, day, tz, today)
   const rits = data.rituals.filter(r => r.day === day)
+  const marks = (data.marks ?? []).filter(r => r.day === day)
   const posts = data.posts.filter(r => r.day === day)
   const slots = data.slots.filter(r => r.day === day)
-  if (!tasks.length && !rits.length && !posts.length && !slots.length) return null
-  const keys = ritualKeysFor(day)
+  if (!tasks.length && !rits.length && !marks.length && !posts.length && !slots.length) return null
+  const rit = dayRitualCounts(data, day)
   const ps = postStates(posts, day)
   const ss = slotState(slots, day)
   return dayScore({
-    ritualsDone: keys.filter(k => rits.some(r => r.step === k && r.done)).length,
-    ritualsTotal: keys.length,
+    ritualsDone: rit.done,
+    ritualsTotal: rit.total,
     tasks: tasks.map(t => ({ top: t.row.top3, done: t.done })),
     diffusion: POST_CHANNELS.map(k => ps[k]),
     slotsDone: ss.slot,
@@ -305,6 +404,8 @@ export function restoreRow<T>(list: readonly T[], key: T, old: T | undefined, sa
 }
 
 export const sameRitual = (a: RitualRow, b: RitualRow) => a.day === b.day && a.step === b.step
+export const sameMark = (a: RitualMarkRow, b: RitualMarkRow) => a.day === b.day && a.step_id === b.step_id
+export const sameVersion = (a: RitualVersionRow, b: RitualVersionRow) => a.valid_from === b.valid_from
 export const samePost = (a: PostRow, b: PostRow) => a.day === b.day && a.channel === b.channel
 export const sameSlot = (a: SlotRow, b: SlotRow) => a.day === b.day && a.slot === b.slot
 export const sameDay = (a: DayRow, b: DayRow) => a.day === b.day

@@ -2,8 +2,10 @@ import { describe, it, expect } from 'vitest'
 import {
   dayKeyAt, dayDiff, mondayOf, tasksOfDay, upcomingTasks, storedDayScore, slotState, postStates,
   pastWeekBars, pastScoresNewestFirst, ritualKeysFor, average, putRow, restoreRow, sameRitual,
-  DEFAULT_SETTINGS, type TaskRow, type ProdData, type RitualRow,
+  dayRitualCounts, ritualDefFor, versionFor, marksOf, usesRitualV2,
+  DEFAULT_SETTINGS, type TaskRow, type ProdData, type RitualRow, type RitualMarkRow, type RitualVersionRow,
 } from './store'
+import { defaultRitual, type RitualStepDef } from './ritual'
 import { dayScore } from './score'
 
 const GP = 'America/Guadeloupe'
@@ -14,7 +16,7 @@ const task = (o: Partial<TaskRow> & { id: string }): TaskRow => ({
 })
 
 const empty = (o: Partial<ProdData> = {}): ProdData => ({
-  settings: DEFAULT_SETTINGS, tasks: [], rituals: [], posts: [], slots: [], days: [], ...o,
+  settings: DEFAULT_SETTINGS, tasks: [], rituals: [], marks: [], versions: [], posts: [], slots: [], days: [], ...o,
 })
 
 describe('le jour dans le fuseau de référence', () => {
@@ -124,6 +126,68 @@ describe('score calculé depuis les données enregistrées', () => {
     expect(slotState([{ day, slot: 0, done: true, done_at: null, channels_zeroed: [] }, { day, slot: 1, done: false, done_at: null, channels_zeroed: ['dc', 'wa'] }], day))
       .toEqual({ slot: 1, zeroed: ['wa', 'dc'] })
     expect(postStates([], day)).toEqual({ ig: 'todo', x: 'todo', dc: 'later' })
+  })
+})
+
+describe('rituel modifiable : les jours passés ne bougent pas', () => {
+  const old = (day: string, step: RitualRow['step'], o: Partial<RitualRow> = {}): RitualRow => ({ day, step, done: true, done_at: null, skipped: false, ...o })
+  const mark = (day: string, step_id: string, o: Partial<RitualMarkRow> = {}): RitualMarkRow => ({ day, step_id, done: true, done_at: null, skipped: false, source: 'manuel', ...o })
+  const custom: RitualStepDef[] = [
+    { id: 'sport', name: 'Padel', ico: 'padel', d: 50, fixed: true, at: 420, act: 'check' },
+    { id: 'e1', name: 'Lecture', ico: 'book', d: 15, fixed: false, act: 'check' },
+  ]
+
+  it('jour d’avant (lignes anciennes seulement) : l’ancienne règle, une étape passée compte comme pas faite', () => {
+    const d = '2026-12-14'
+    const data = empty({ rituals: [old(d, 'sport'), old(d, 'med', { done: false, skipped: true })] })
+    expect(usesRitualV2(data, d)).toBe(false)
+    expect(dayRitualCounts(data, d)).toEqual({ done: 1, total: 4 })
+  })
+
+  it('une version créée aujourd’hui ne change ni le rituel ni le score des jours d’avant', () => {
+    const versions: RitualVersionRow[] = [{ valid_from: '2026-12-16', steps: custom, buffer_min: 10 }]
+    const data = empty({ versions, rituals: [old('2026-12-15', 'sport'), old('2026-12-15', 'med')] })
+    expect(dayRitualCounts(data, '2026-12-15')).toEqual({ done: 2, total: 4 })
+    expect(ritualDefFor(versions, '2026-12-15', DEFAULT_SETTINGS).steps.map(x => x.id)).toEqual(['sport', 'med', 'routine'])
+    expect(ritualDefFor(versions, '2026-12-16', DEFAULT_SETTINGS).steps.map(x => x.id)).toEqual(['sport', 'e1'])
+    expect(ritualDefFor(versions, '2026-12-22', DEFAULT_SETTINGS).steps.map(x => x.id)).toEqual(['sport', 'e1'])
+  })
+
+  it('la dernière version commencée avant le jour vaut', () => {
+    const vs: RitualVersionRow[] = [
+      { valid_from: '2026-12-10', steps: null, buffer_min: 20 },
+      { valid_from: '2026-12-16', steps: custom, buffer_min: 5 },
+    ]
+    expect(versionFor(vs, '2026-12-09')).toBeUndefined()
+    expect(versionFor(vs, '2026-12-12')?.buffer_min).toBe(20)
+    expect(versionFor(vs, '2026-12-16')?.buffer_min).toBe(5)
+    expect(ritualDefFor(vs, '2026-12-12', DEFAULT_SETTINGS)).toEqual({ ...defaultRitual(), buffer: 20 })
+  })
+
+  it('rituel modifiable : faites sur pas passées, journal compris', () => {
+    const d = '2026-12-16'
+    const data = empty({
+      versions: [{ valid_from: d, steps: custom, buffer_min: 10 }],
+      marks: [mark(d, 'sport'), mark(d, 'e1', { done: false, skipped: true })],
+    })
+    // sport, e1 (passée), journal → 1 faite sur 2 comptées
+    expect(dayRitualCounts(data, d)).toEqual({ done: 1, total: 2 })
+  })
+
+  it('l’état du jour : la ligne nouvelle gagne sur l’ancienne, une étape gardée garde son état', () => {
+    const d = '2026-12-16'
+    const data = empty({ rituals: [old(d, 'sport'), old(d, 'med')], marks: [mark(d, 'med', { done: false })] })
+    const m = marksOf(data, d)
+    expect(m.sport.done).toBe(true)
+    expect(m.med.done).toBe(false)
+    // Le jour a une ligne nouvelle : nouvelle règle, avec le rituel par défaut.
+    expect(dayRitualCounts(data, d)).toEqual({ done: 1, total: 4 })
+  })
+
+  it('férié NYSE en semaine : les étapes à heure fixe seules', () => {
+    const d = '2026-12-25'
+    const data = empty({ versions: [{ valid_from: '2026-12-16', steps: custom, buffer_min: 10 }], marks: [mark(d, 'sport')] })
+    expect(dayRitualCounts(data, d)).toEqual({ done: 1, total: 1 })
   })
 })
 

@@ -1,5 +1,4 @@
 import type { TaskCategory } from '@/lib/productivity/quick-add'
-import type { RitualKey } from '@/lib/productivity/ritual'
 import type { DemoTask } from '@/lib/productivity/demo'
 
 export type ToastWhere = 'hero' | 'tl' | 'tasks' | 'diff' | 'msg'
@@ -22,7 +21,8 @@ export interface DayBlock {
   note?: string
   s: number
   e: number
-  ritual?: RitualKey
+  /** Étape du rituel (id de l'étape, ou 'journal'). */
+  ritual?: string
   taskId?: string
   top?: boolean
   meet?: boolean
@@ -30,7 +30,7 @@ export interface DayBlock {
   slot?: number
   closing?: boolean
   passive?: boolean
-  /** Séance de sport détectée par WHOOP. */
+  /** Étape du rituel cochée par WHOOP. */
   whoop?: boolean
   /** Rendez-vous Google Agenda (avec `meet`) : lien de visio, s'il y en a un. */
   link?: string | null
