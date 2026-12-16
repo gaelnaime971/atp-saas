@@ -2,13 +2,9 @@ import type { ReactElement } from 'react'
 import type { NavGroup } from '@/components/ui/AppSidebar'
 import type { ShellTab } from '@/lib/ui/shell'
 
-export type AdminPage =
-  | 'overview' | 'traders' | 'results' | 'crm' | 'notes'
-  | 'calendar' | 'sessions' | 'coaching' | 'revenus' | 'reports'
-  | 'tasks' | 'broadcast' | 'bibliotheque' | 'bilan'
-  | 'prospects' | 'pipeline' | 'content'
-  | 'recap-live' | 'trading-perso' | 'settings'
-  | 'terminal-agenda' | 'productivite'
+import type { AdminPage } from './admin-pages'
+
+export type { AdminPage }
 
 // ═══════════════════════════════════════════════════════════════
 // Icons (16×16 = w-4 h-4) — chemins SVG conservés à l'identique
