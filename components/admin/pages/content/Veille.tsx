@@ -4,45 +4,50 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import gsap from 'gsap'
 import { prefersReducedMotion, MOTION, EASE } from '@/lib/motion'
 import { dayKeyAt } from '@/lib/productivity/store'
-import { adminPagePath } from '@/lib/nav/admin-pages'
 import {
   agoLabel, formatAlpha, formatDuration, formatViews, funnelMix, priorityPick, watchList, FUNNEL_VERB,
 } from '@/lib/content/content'
-import type { ContentData, Funnel, Niche } from '@/lib/content/types'
+import { NICHES, type ContentData, type Funnel, type Niche } from '@/lib/content/types'
 import type { VeilleFilters } from './ContentRS'
+import type { ContentStore } from './useContentStore'
+import DemoBadge from './DemoBadge'
 import { Icon, ThumbArt } from './icons'
 import c from './content.module.css'
 
-const NICHES: (Niche | 'Tout')[] = ['Tout', 'Trading FR', 'Futures US', 'Mental', 'Vente de formation']
+const NICHE_FILTERS: (Niche | 'Tout')[] = ['Tout', ...NICHES]
+/** « M'en inspirer » sur les réels de démo. */
+const INSPIRE_OFF = 'Disponible quand Instagram sera connecté'
 const STAGES: (Funnel | 'Tout')[] = ['Tout', 'TOFU', 'MOFU', 'BOFU']
 const SORTS: [VeilleFilters['sort'], string][] = [['alpha', 'Alpha'], ['views', 'Vues'], ['recent', 'Récents']]
-const STUDIO = adminPagePath('content-studio')
 const SORT_WORD: Record<VeilleFilters['sort'], string> = { alpha: 'alpha', views: 'vues', recent: 'date' }
 
 interface Props {
-  data: ContentData
+  /** Réels de la veille, mes réels, constats : démo jusqu'à la connexion d'Instagram. */
+  demo: ContentData
+  /** Comptes suivis : en base. */
+  store: ContentStore
   now: Date
   tz: string
   filters: VeilleFilters
   setFilters: (f: VeilleFilters) => void
-  /** Crée l'idée (ou retrouve celle qui existe) et renvoie son id. */
-  onInspire: (reelId: string) => string
-  onOpenStudio: (ideaId?: string) => void
-  onAddAccount: (input: string) => { ok: boolean; text: string }
 }
 
-export default function Veille({ data, now, tz, filters, setFilters, onInspire, onOpenStudio, onAddAccount }: Props) {
-  const [draft, setDraft] = useState('')
-  const [added, setAdded] = useState<{ ok: boolean; text: string } | null>(null)
-  const gridRef = useRef<HTMLDivElement>(null)
-  const focusReel = useRef<string | null>(null)
+type AddMsg = { ok: true; handle: string } | { ok: false; error: string }
 
+export default function Veille({ demo: data, store, now, tz, filters, setFilters }: Props) {
+  const [draft, setDraft] = useState('')
+  const [niche, setNiche] = useState<Niche | ''>('')
+  const [added, setAdded] = useState<AddMsg | null>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const focusAfter = useRef<string | null>(null)
+  const accounts = store.accounts
+  const removed = store.removedAccount
+
+  // Les réels de démo viennent de comptes fictifs : jamais mêlés aux comptes suivis.
   const all = watchList(data.reels, data.accounts, { niche: 'Tout', funnel: 'Tout', sort: 'alpha' }, now, tz)
   const items = watchList(data.reels, data.accounts, filters, now, tz)
   const mix = funnelMix(data.myReels, now, tz)
   const prio = priorityPick(mix, all)
-  const ideaOf = (reelId: string) => data.ideas.find(x => x.source_reel_id === reelId)
-  const prioIdea = prio.pick ? ideaOf(prio.pick.reel.id) : undefined
   const listKey = `${filters.niche}|${filters.funnel}|${filters.sort}`
 
   // Entrée douce des réels quand le filtre change (rien avec « réduire les animations »).
@@ -53,24 +58,30 @@ export default function Veille({ data, now, tz, filters, setFilters, onInspire, 
     return () => { t.kill() }
   }, [listKey])
 
-  // Après « M'en inspirer », le bouton devient « Dans le studio » : le focus le suit.
+  // Après une suppression : focus sur « Annuler » ; après « Annuler » : sur le champ.
   useEffect(() => {
-    if (!focusReel.current) return
-    document.querySelector<HTMLElement>(`[data-studio-link="${focusReel.current}"]`)?.focus()
-    focusReel.current = null
+    if (!focusAfter.current) return
+    document.querySelector<HTMLElement>(focusAfter.current)?.focus()
+    focusAfter.current = null
   })
-
-  const inspire = (reelId: string) => {
-    onInspire(reelId)
-    focusReel.current = reelId
-  }
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const r = onAddAccount(draft)
+    const r = store.addAccount(draft, niche || null)
     setAdded(r)
-    if (r.ok) setDraft('')
+    if (r.ok) { setDraft(''); setNiche('') }
   }
+  const unfollow = (id: string) => {
+    setAdded(null)
+    store.removeAccount(id)
+    focusAfter.current = '[data-acc-undo]'
+  }
+  const undo = () => {
+    store.undoRemoveAccount()
+    focusAfter.current = '#rs-new'
+  }
+  // Message « suivi » : seulement tant que le compte est bien là (une écriture échouée le retire).
+  const addedOk = added?.ok ? accounts.some(a => a.handle === added.handle) : false
 
   const scan = new Date(data.lastScanAt)
   const scanDay = dayKeyAt(scan, 'Europe/Paris') === dayKeyAt(now, 'Europe/Paris') ? 'aujourd’hui' : 'hier'
@@ -80,7 +91,10 @@ export default function Veille({ data, now, tz, filters, setFilters, onInspire, 
   return (
     <>
       <section aria-labelledby="rs-ins" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <h2 id="rs-ins" className={c.label}>CE QUE LA VEILLE TE DIT CETTE SEMAINE</h2>
+        <div className={c.labelRow}>
+          <h2 id="rs-ins" className={c.label}>CE QUE LA VEILLE TE DIT CETTE SEMAINE</h2>
+          <DemoBadge />
+        </div>
         <div className={c.insights}>
           {data.insights.map(x => (
             <div key={x.value} className={c.insight}>
@@ -94,7 +108,10 @@ export default function Veille({ data, now, tz, filters, setFilters, onInspire, 
       <section aria-labelledby="rs-mix" className={`${c.card} ${c.mix}`}>
         <div className={c.mixLeft}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <h2 id="rs-mix" className={c.h2}>Tes réels ce mois-ci, par étape</h2>
+            <div className={c.labelRow}>
+              <h2 id="rs-mix" className={c.h2}>Tes réels ce mois-ci, par étape</h2>
+              <DemoBadge />
+            </div>
             <span className={c.note}>Lu sur ton compte · {mix.total} réel{mix.total > 1 ? 's' : ''} publié{mix.total > 1 ? 's' : ''} depuis le {since}</span>
           </div>
           {mix.rows.map(r => (
@@ -114,11 +131,9 @@ export default function Veille({ data, now, tz, filters, setFilters, onInspire, 
           <span className={c.labelGold}>À TOURNER EN PRIORITÉ</span>
           <span className={c.prioText}>{prio.text}</span>
           <div className={c.row8}>
-            {prio.pick && (prioIdea ? (
-              <a href={STUDIO} data-studio-link={prio.pick.reel.id} className={c.btnGoldLine} onClick={e => { e.preventDefault(); onOpenStudio(prioIdea.id) }}>Dans le studio, à scripter</a>
-            ) : (
-              <button type="button" className={c.btnGold} onClick={() => inspire(prio.pick!.reel.id)}>M’en inspirer</button>
-            ))}
+            {prio.pick && (
+              <button type="button" className={c.btnGold} disabled title={INSPIRE_OFF} aria-describedby="rs-inspire-off">M’en inspirer</button>
+            )}
             <button type="button" className={c.btnLine} onClick={() => setFilters({ ...filters, funnel: prio.funnel, niche: 'Tout' })}>Voir les réels {prio.funnel}</button>
           </div>
         </div>
@@ -128,7 +143,7 @@ export default function Veille({ data, now, tz, filters, setFilters, onInspire, 
         <div className={c.mainCol}>
           <div className={c.filters}>
             <div role="group" aria-label="Niche" className={c.group}>
-              {NICHES.map(n => (
+              {NICHE_FILTERS.map(n => (
                 <button key={n} type="button" className={c.chip} aria-pressed={filters.niche === n} onClick={() => setFilters({ ...filters, niche: n })}>{n}</button>
               ))}
             </div>
@@ -143,17 +158,22 @@ export default function Veille({ data, now, tz, filters, setFilters, onInspire, 
               ))}
             </div>
           </div>
-          <p className={c.count} role="status">
-            {items.length} réel{items.length > 1 ? 's' : ''} sur les 7 derniers jours · classés par {SORT_WORD[filters.sort]}
+          <div className={c.labelRow}>
+            <p className={c.count} role="status">
+              {items.length} réel{items.length > 1 ? 's' : ''} sur les 7 derniers jours · classés par {SORT_WORD[filters.sort]}
+            </p>
+            <DemoBadge />
+          </div>
+          <p id="rs-inspire-off" className={c.small} style={{ margin: 0 }}>
+            Réels de démo, chez des comptes fictifs. « M’en inspirer » : {INSPIRE_OFF.charAt(0).toLowerCase() + INSPIRE_OFF.slice(1)}.
           </p>
 
           {items.length === 0 && <div className={c.empty}>Aucun réel pour ce filtre cette semaine. Élargis la niche ou l’étape.</div>}
 
           <div ref={gridRef} className={c.reels}>
             {items.map(({ reel: r, account: a, alpha }) => {
-              const idea = ideaOf(r.id)
               return (
-                <article key={r.id} className={`${c.reel} ${idea ? c.reelIn : ''}`} aria-label={`Réel de ${a.handle} : ${r.hook}`}>
+                <article key={r.id} className={c.reel} aria-label={`Réel de ${a.handle} : ${r.hook}`}>
                   <div aria-hidden="true" className={c.thumb}>
                     <ThumbArt visual={r.visual} className={c.thumbSvg} />
                     <span className={c.thumbHook}>{r.hook}</span>
@@ -177,15 +197,9 @@ export default function Veille({ data, now, tz, filters, setFilters, onInspire, 
                       {r.keyword && <span className={c.tag}>Mot-clé : {r.keyword}</span>}
                     </div>
                     <div className={c.reelActions}>
-                      {idea ? (
-                        <a href={STUDIO} data-studio-link={r.id} className={c.btnGoldLine} onClick={e => { e.preventDefault(); onOpenStudio(idea.id) }}>
-                          Dans le studio<Icon name="arrow" size={14} />
-                        </a>
-                      ) : (
-                        <button type="button" className={c.btnGold} onClick={() => inspire(r.id)}>
-                          <Icon name="spark" size={14} />M’en inspirer
-                        </button>
-                      )}
+                      <button type="button" className={c.btnGold} disabled title={INSPIRE_OFF} aria-describedby="rs-inspire-off">
+                        <Icon name="spark" size={14} />M’en inspirer
+                      </button>
                       {r.permalink ? (
                         <a href={r.permalink} target="_blank" rel="noopener noreferrer" className={c.btnGhost} aria-label={`Voir le réel de ${a.handle} sur Instagram`}>
                           <Icon name="ext" size={14} width={1.8} />Voir
@@ -204,32 +218,70 @@ export default function Veille({ data, now, tz, filters, setFilters, onInspire, 
         </div>
 
         <aside aria-label="Comptes suivis et source" className={c.sideCol}>
-          <section aria-labelledby="rs-comptes" className={c.card} style={{ gap: 10 }}>
+          <section aria-labelledby="rs-comptes" className={c.card} style={{ gap: 10 }} aria-busy={store.status === 'loading' || undefined}>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
               <h2 id="rs-comptes" className={c.h2}>Comptes suivis</h2>
-              <span className={c.mono} style={{ fontSize: 14, color: 'var(--rs-gold-light)' }}>{data.accounts.length}</span>
+              {store.status === 'ready' && <span className={c.mono} style={{ fontSize: 14, color: 'var(--rs-gold-light)' }}>{accounts.length}</span>}
             </div>
-            <ul className={c.accList}>
-              {data.accounts.map(a => (
-                <li key={a.id} className={c.acc}>
-                  <span aria-hidden="true" className={c.accIni}>{a.handle.replace('@', '').slice(0, 1).toUpperCase()}</span>
-                  <span className={c.accText}>
-                    <span className={c.accHandle}>{a.handle}</span>
-                    <span className={c.accMeta}>{a.niche ?? 'Premier relevé cette nuit'} · {a.usual_views ? `habituel ${formatViews(a.usual_views)}` : '…'}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <form onSubmit={submit} className={c.addForm} noValidate>
-              <label htmlFor="rs-new" className={c.srOnly}>Ajouter un compte Instagram à suivre</label>
-              <input
-                id="rs-new" type="text" className={c.input} value={draft} placeholder="@compte à suivre" autoComplete="off" spellCheck={false}
-                aria-invalid={added && !added.ok ? true : undefined} aria-describedby={added ? 'rs-new-msg' : undefined}
-                onChange={e => { setDraft(e.target.value); if (added && !added.ok) setAdded(null) }}
-              />
-              <button type="submit" className={c.btnFollow}>Suivre</button>
-            </form>
-            {added && <p id="rs-new-msg" role="status" className={added.ok ? c.ok : c.err}>{added.text}</p>}
+            {store.status === 'failed' ? (
+              <div className={c.loadFail}>
+                <p role="alert" style={{ margin: 0 }}>Impossible de lire tes comptes suivis pour l’instant.</p>
+                <button type="button" className={c.btnLine} onClick={store.reload}>Réessayer</button>
+              </div>
+            ) : store.status === 'loading' ? (
+              <p className={c.note} style={{ margin: 0 }}>Lecture…</p>
+            ) : accounts.length === 0 ? (
+              <p className={c.accEmpty}>
+                Aucun compte suivi. Ajoute les comptes Instagram de ta niche dont tu veux voir les meilleurs réels : leurs vues habituelles seront relevées quand Instagram sera connecté.
+              </p>
+            ) : (
+              <ul className={c.accList}>
+                {accounts.map(a => (
+                  <li key={a.id} className={`${c.acc} ${c.accRm}`}>
+                    <span aria-hidden="true" className={c.accIni}>{a.handle.replace('@', '').slice(0, 1).toUpperCase()}</span>
+                    <span className={c.accText}>
+                      <span className={c.accHandle}>{a.handle}</span>
+                      <span className={c.accMeta}>{a.niche} · {a.usual_views ? `habituel ${formatViews(a.usual_views)}` : 'relevé à venir'}</span>
+                    </span>
+                    <button type="button" className={c.iconBtn} aria-label={`Ne plus suivre ${a.handle}`} title="Ne plus suivre" onClick={() => unfollow(a.id)}>
+                      <Icon name="close" size={13} width={2.2} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {removed && (
+              <p role="status" className={c.undo}>
+                <span>{removed.account.handle} n’est plus suivi.</span>
+                <button type="button" data-acc-undo className={c.undoBtn} onClick={undo}>Annuler</button>
+              </p>
+            )}
+            {store.status === 'ready' && (
+              <form onSubmit={submit} className={c.addForm} noValidate>
+                <label htmlFor="rs-new" className={c.srOnly}>Ajouter un compte Instagram à suivre</label>
+                <input
+                  id="rs-new" type="text" className={c.input} value={draft} placeholder="@compte à suivre" autoComplete="off" spellCheck={false} maxLength={40}
+                  aria-invalid={added && !added.ok ? true : undefined} aria-describedby={added ? 'rs-new-msg' : undefined}
+                  onChange={e => { setDraft(e.target.value); if (added && !added.ok) setAdded(null) }}
+                />
+                <div className={c.addRow}>
+                  <label htmlFor="rs-niche" className={c.srOnly}>Niche du compte</label>
+                  <select
+                    id="rs-niche" className={c.select} value={niche}
+                    onChange={e => { setNiche(e.target.value as Niche | ''); if (added && !added.ok) setAdded(null) }}
+                  >
+                    <option value="">Niche…</option>
+                    {NICHES.map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                  <button type="submit" className={c.btnFollow}>Suivre</button>
+                </div>
+              </form>
+            )}
+            {added && (!added.ok || addedOk) && (
+              <p id="rs-new-msg" role="status" className={added.ok ? c.ok : c.err}>
+                {added.ok ? `${added.handle} est suivi. Ses réels arriveront dans la veille quand Instagram sera connecté.` : added.error}
+              </p>
+            )}
             <p className={c.small}>Seuls les comptes pros (créateur ou entreprise) se lisent. Les comptes perso restent invisibles.</p>
           </section>
 
@@ -244,7 +296,10 @@ export default function Veille({ data, now, tz, filters, setFilters, onInspire, 
                 <li key={t} className={c.srcItem}><Icon name="check" size={16} stroke="var(--rs-gold)" style={{ marginTop: 3 }} /><span>{t}</span></li>
               ))}
             </ul>
-            <span className={c.scan}>Dernier relevé : {scanDay} {scanTime} · {data.lastScanCount} réels</span>
+            <span className={c.labelRow}>
+              <span className={c.scan}>Dernier relevé : {scanDay} {scanTime} · {data.lastScanCount} réels</span>
+              <DemoBadge />
+            </span>
           </section>
         </aside>
       </div>

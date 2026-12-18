@@ -2,19 +2,23 @@ import { describe, expect, it } from 'vitest'
 import {
   countWords, lineDuration, scriptTiming, currentScript, lineChanged, riskParts, riskyWords, scriptChecks,
   weekGoal, moveIdea, markShot, neighborColumn, formatViews, formatAlpha, agoLabel, watchList, funnelMix,
-  priorityPick, normalizeHandle,
+  priorityPick, normalizeHandle, setLineText, revertLine, addLine, removeLine, lineKey, isPersonal,
+  checkNewIdea, newIdea, normalizeKeyword, normalizeInstagramUrl, SCRIPT_MAX_LINES, SCRIPT_MIN_LINES,
 } from './content'
 import { demoContent } from './demo'
-import type { StudioIdea } from './types'
+import { STARTERS, starterIdeas } from './starters'
+import type { ScriptLine, StudioIdea } from './types'
 
 const TZ = 'America/Guadeloupe'
 // Vendredi 18 décembre 2026, 15:00 en Guadeloupe.
 const NOW = new Date('2026-12-18T19:00:00Z')
 
-const idea = (id: string, column: StudioIdea['column'], posted_at: string | null = null): StudioIdea => ({
-  id, source_reel_id: null, source_handle: '@x', source_alpha: 2, source_hook: 'Hook', funnel: 'TOFU', keyword: 'MENTAL',
-  goal: '', plan: '', column, script_versions: [['A b c.', 'Commente MENTAL.']], version_index: 0, edits: {},
-  posted_at, result: null, created_at: '2026-12-01T00:00:00Z',
+const ai = (s: string): ScriptLine => ({ ai: s, text: s })
+const idea = (id: string, column: StudioIdea['column'], posted_at: string | null = null, created_at = '2026-12-01T00:00:00Z'): StudioIdea => ({
+  id, hook: 'Hook', funnel: 'TOFU', keyword: 'MENTAL', goal: '', plan: '', column,
+  shot_at: null, posted_at, instagram_url: null,
+  source: { reel_id: null, handle: '@x', hook: 'Hook', alpha: 2 },
+  script_versions: [['A b c.', 'D e.', 'Commente MENTAL.'].map(ai)], version_index: 0, starter_key: null, created_at,
 })
 
 describe('timing des phrases : 2,6 mots par seconde + 0,4 s', () => {
@@ -37,9 +41,8 @@ describe('timing des phrases : 2,6 mots par seconde + 0,4 s', () => {
     expect(t.total).toBe(11)
   })
 
-  it('script de la démo « Ta stratégie… » : ≈ 26 s', () => {
-    const d = demoContent(NOW, TZ)
-    const etat = d.ideas.find(x => x.id === 'i-etat')!
+  it('idée de départ « Ta stratégie… » : ≈ 26 s', () => {
+    const etat = starterIdeas([], NOW, () => 'x').find(x => x.starter_key === 'etat')!
     const t = scriptTiming(currentScript(etat))
     expect(t.total).toBe(26)
     expect(t.labels[0]).toBe('0–4 s')
@@ -76,9 +79,9 @@ describe('mots à risque', () => {
     expect(p.filter(x => x.risky).map(x => x.text)).toEqual(['gagner', '500 €'])
   })
 
-  it('les scripts de démo n’ont aucun mot à risque', () => {
-    for (const x of demoContent(NOW, TZ).ideas) {
-      for (const v of x.script_versions) expect(riskyWords(v), x.id).toEqual([])
+  it('les scripts des idées de départ n’ont aucun mot à risque', () => {
+    for (const x of STARTERS) {
+      for (const v of x.versions) expect(riskyWords(v), x.key).toEqual([])
     }
   })
 })
@@ -126,13 +129,28 @@ describe('« Avant de tourner » : 4 vérifications', () => {
 })
 
 describe('objectif de la semaine (lundi → dimanche, fuseau de l’admin)', () => {
-  it('démo : 0 / 3, du 14 au 20 déc., les 3 réels en cours du plus avancé au moins avancé', () => {
-    const w = weekGoal(demoContent(NOW, TZ).ideas, NOW, TZ)
+  it('0 / 3, du 14 au 20 déc., les 3 réels en cours du plus avancé au moins avancé', () => {
+    const lastWeek = '2026-12-12T22:00:00Z'
+    const w = weekGoal([idea('untrade', 'idea'), idea('etat', 'script'), idea('refuse', 'shot'), idea('pause', 'posted', lastWeek)], NOW, TZ)
     expect(w.rangeLabel).toBe('Du 14 au 20 déc.')
     expect(w.leftLabel).toBe('encore 2 jours')
     expect(w.posted).toBe(0)
-    expect(w.slots.map(s => [s.id, s.status, s.filled])).toEqual([['i-refuse', 'À poster', 3], ['i-etat', 'À tourner', 2], ['i-untrade', 'À scripter', 1]])
+    expect(w.slots.map(s => [s.id, s.status, s.filled])).toEqual([['refuse', 'À poster', 3], ['etat', 'À tourner', 2], ['untrade', 'À scripter', 1]])
     expect(w.next).toBe('Prochaine étape : poster le réel tourné')
+  })
+
+  it('compte les cartes postées cette semaine d’après leur date de publication', () => {
+    // Créée le mois dernier, publiée mercredi : compte.
+    const old = idea('a', 'posted', '2026-12-16T23:00:00Z', '2026-11-02T10:00:00Z')
+    // Créée cette semaine, publiée la semaine dernière (carte relue de la base) : ne compte pas.
+    const prev = idea('b', 'posted', '2026-12-13T12:00:00Z', '2026-12-15T10:00:00Z')
+    // Dans « Posté » sans date de publication : ne compte pas.
+    const noDate = idea('c', 'posted', null)
+    // Date de publication restée sur une carte revenue en arrière : ne compte pas.
+    const back = { ...idea('d', 'shot'), posted_at: '2026-12-16T12:00:00Z' }
+    const w = weekGoal([old, prev, noDate, back], NOW, TZ)
+    expect(w.posted).toBe(1)
+    expect(w.slots[0]).toMatchObject({ id: 'a', status: 'Posté' })
   })
 
   it('une carte compte pour la semaine où elle passe dans « Posté »', () => {
@@ -150,7 +168,7 @@ describe('objectif de la semaine (lundi → dimanche, fuseau de l’admin)', () 
   it('3 postés : objectif atteint ; aucune idée : aller dans la veille', () => {
     const p = (id: string) => idea(id, 'posted', NOW.toISOString())
     expect(weekGoal([p('a'), p('b'), p('c'), idea('d', 'idea')], NOW, TZ)).toMatchObject({ posted: 3, next: 'Objectif atteint cette semaine' })
-    expect(weekGoal([], NOW, TZ).next).toBe('Prochaine étape : trouver une idée dans la veille')
+    expect(weekGoal([], NOW, TZ).next).toBe('Prochaine étape : noter une nouvelle idée')
   })
 
   it('jours restants', () => {
@@ -170,10 +188,27 @@ describe('déplacements dans le tableau', () => {
     expect(r[1]).toBe(list[1])
   })
 
-  it('entrer dans « Posté » note l’instant, en sortir l’efface', () => {
+  it('entrer dans « Posté » note la date de publication, en sortir l’efface', () => {
     const p = moveIdea(list, 'b', 'posted', NOW)
     expect(p[1].posted_at).toBe(NOW.toISOString())
     expect(moveIdea(p, 'b', 'shot', NOW)[1].posted_at).toBeNull()
+  })
+
+  it('date de tournage : notée en entrant dans « Tourné » (ou plus loin), gardée ensuite, effacée en revenant avant', () => {
+    const later = new Date(NOW.getTime() + 3600_000)
+    const shot = moveIdea(list, 'b', 'shot', NOW)
+    expect(shot[1].shot_at).toBe(NOW.toISOString())
+    const posted = moveIdea(shot, 'b', 'posted', later)
+    expect(posted[1].shot_at).toBe(NOW.toISOString())
+    expect(posted[1].posted_at).toBe(later.toISOString())
+    // Directement de « Idées » à « Posté » (glisser) : tournée et publiée à cet instant.
+    expect(moveIdea(list, 'a', 'posted', NOW)[0]).toMatchObject({ shot_at: NOW.toISOString(), posted_at: NOW.toISOString() })
+    expect(moveIdea(posted, 'b', 'script', later)[1]).toMatchObject({ shot_at: null, posted_at: null })
+  })
+
+  it('le lien Instagram est gardé si la carte revient en arrière', () => {
+    const p = moveIdea(list, 'b', 'posted', NOW).map(x => (x.id === 'b' ? { ...x, instagram_url: 'https://www.instagram.com/reel/abc/' } : x))
+    expect(moveIdea(p, 'b', 'shot', NOW)[1].instagram_url).toBe('https://www.instagram.com/reel/abc/')
   })
 
   it('même colonne ou carte inconnue : rien ne bouge', () => {
@@ -196,12 +231,180 @@ describe('déplacements dans le tableau', () => {
 })
 
 describe('script : versions et modifications', () => {
-  const x = { script_versions: [['A.', 'B.'], ['C.', 'D.']], version_index: 1, edits: { 1: { 0: 'C modifiée.' }, 0: { 1: 'B.' } } }
-  it('version choisie + mes modifications', () => {
-    expect(currentScript(x)).toEqual(['C modifiée.', 'D.'])
+  const x = {
+    script_versions: [
+      [ai('A.'), ai('B.'), ai('C.')],
+      [{ ai: 'D.', text: 'D modifiée.' }, ai('E.'), { ai: null, text: 'Ajoutée.' }],
+    ],
+    version_index: 1,
+  }
+
+  it('version choisie, texte actuel de chaque phrase', () => {
+    expect(currentScript(x)).toEqual(['D modifiée.', 'E.', 'Ajoutée.'])
+    expect(currentScript({ ...x, version_index: 0 })).toEqual(['A.', 'B.', 'C.'])
+    expect(currentScript({ script_versions: [], version_index: 0 })).toEqual([])
+  })
+
+  it('« Revenir au texte de l’IA », phrase par phrase', () => {
     expect(lineChanged(x, 0)).toBe(true)
-    expect(lineChanged({ ...x, version_index: 0 }, 1)).toBe(false) // identique au texte de l'IA
-    expect(currentScript({ script_versions: [], version_index: 0, edits: {} })).toEqual([])
+    expect(lineChanged(x, 1)).toBe(false)
+    // Phrase écrite par moi : pas de texte de l'IA, rien à rétablir.
+    expect(lineChanged(x, 2)).toBe(false)
+    const back = revertLine(x, 0)
+    expect(currentScript(back)).toEqual(['D.', 'E.', 'Ajoutée.'])
+    expect(back.script_versions[0]).toBe(x.script_versions[0])
+    expect(revertLine(x, 2)).toBe(x)
+  })
+
+  it('modifier une phrase garde le texte de l’IA', () => {
+    const y = setLineText(x, 1, 'E changée.')
+    expect(y.script_versions[1][1]).toEqual({ ai: 'E.', text: 'E changée.' })
+    expect(lineChanged(y, 1)).toBe(true)
+    // Les autres versions ne bougent pas.
+    expect(y.script_versions[0]).toBe(x.script_versions[0])
+    expect(setLineText(x, 9, 'hors script')).toBe(x)
+    expect(setLineText(x, 0, 'a'.repeat(400)).script_versions[1][0].text).toHaveLength(300)
+  })
+
+  it('noms des phrases : HOOK, 1, 2…, APPEL', () => {
+    expect([0, 1, 2, 3, 4].map(i => lineKey(i, 5))).toEqual(['HOOK', '1', '2', '3', 'APPEL'])
+    expect([0, 1, 2].map(i => lineKey(i, 3))).toEqual(['HOOK', '1', 'APPEL'])
+  })
+})
+
+describe('ajouter et retirer des phrases : de 3 à 8', () => {
+  const lines = (n: number) => ({ script_versions: [Array.from({ length: n }, (_, i) => ai(`P${i}.`))], version_index: 0 })
+
+  it('ajoute une phrase vide juste avant l’appel, jusqu’à 8', () => {
+    const y = addLine(lines(5))!
+    expect(currentScript(y)).toEqual(['P0.', 'P1.', 'P2.', 'P3.', '', 'P4.'])
+    expect(y.script_versions[0][4]).toEqual({ ai: null, text: '' })
+    expect(addLine(lines(7))!.script_versions[0]).toHaveLength(SCRIPT_MAX_LINES)
+    expect(addLine(lines(8))).toBeNull()
+  })
+
+  it('retire une phrase du milieu, jamais le hook ni l’appel, et pas sous 3', () => {
+    expect(currentScript(removeLine(lines(5), 2)!)).toEqual(['P0.', 'P1.', 'P3.', 'P4.'])
+    expect(removeLine(lines(5), 0)).toBeNull()
+    expect(removeLine(lines(5), 4)).toBeNull()
+    expect(removeLine(lines(SCRIPT_MIN_LINES), 1)).toBeNull()
+    expect(removeLine(lines(4), 1)!.script_versions[0]).toHaveLength(SCRIPT_MIN_LINES)
+  })
+
+  it('agit sur la version choisie seulement', () => {
+    const two = { script_versions: [lines(5).script_versions[0], lines(3).script_versions[0]], version_index: 1 }
+    const y = addLine(two)!
+    expect(y.script_versions[0]).toBe(two.script_versions[0])
+    expect(y.script_versions[1]).toHaveLength(4)
+  })
+
+  it('le timing et les 4 vérifications suivent le nombre de phrases', () => {
+    const base = ['Ta stratégie n’est pas le problème. Ton état, si.', 'Je l’ai vu sur des centaines de traders : même setup, même marché.', 'Alors chaque matin, je me pose trois questions.', 'Commente MENTAL et je t’envoie mes trois questions.']
+    const x = { script_versions: [base.map(ai)], version_index: 0 }
+    const more = setLineText(addLine(x)!, 3, 'Si une réponse est mauvaise, je divise mon risque par deux. Pas de discussion du tout, jamais.')
+    expect(scriptTiming(currentScript(more)).labels).toHaveLength(5)
+    expect(scriptTiming(currentScript(more)).total).toBeGreaterThan(scriptTiming(currentScript(x)).total)
+    // L'appel reste la dernière phrase : la vérification du mot-clé la lit toujours.
+    expect(scriptChecks(currentScript(more), 'MENTAL').find(c => c.key === 'keyword')!.ok).toBe(true)
+    const fewer = removeLine(x, 2)!
+    expect(scriptChecks(currentScript(fewer), 'MENTAL').map(c => c.key)).toEqual(['gains', 'hook', 'keyword', 'duration'])
+  })
+})
+
+describe('« Nouvelle idée »', () => {
+  const form = { hook: 'Ta stratégie n’est pas le problème.', funnel: 'TOFU' as const, keyword: 'MENTAL', plan: '', goal: '' }
+
+  it('valide : hook, étape, mot-clé ; plan et objectif facultatifs', () => {
+    expect(checkNewIdea(form)).toMatchObject({ ok: true, hookWords: 6, hookLong: false, errors: {} })
+    const empty = checkNewIdea({ hook: '  ', funnel: null, keyword: '', plan: '', goal: '' })
+    expect(empty.ok).toBe(false)
+    expect(Object.keys(empty.errors).sort()).toEqual(['funnel', 'hook', 'keyword'])
+    expect(checkNewIdea({ ...form, plan: 'x'.repeat(201) }).errors.plan).toBeTruthy()
+    expect(checkNewIdea({ ...form, goal: 'x'.repeat(201) }).errors.goal).toBeTruthy()
+    expect(checkNewIdea({ ...form, hook: 'x'.repeat(201) }).errors.hook).toBeTruthy()
+  })
+
+  it('compte les mots du hook, alerte au-delà de 10 sans bloquer', () => {
+    const ten = checkNewIdea({ ...form, hook: 'un deux trois quatre cinq six sept huit neuf dix' })
+    expect(ten).toMatchObject({ hookWords: 10, hookLong: false })
+    const eleven = checkNewIdea({ ...form, hook: 'un deux trois quatre cinq six sept huit neuf dix onze' })
+    expect(eleven).toMatchObject({ hookWords: 11, hookLong: true, ok: true })
+  })
+
+  it('mot-clé en majuscules, sans espace ni ponctuation', () => {
+    expect(normalizeKeyword('mental')).toBe('MENTAL')
+    expect(normalizeKeyword(' plan b ')).toBe('PLANB')
+    expect(normalizeKeyword('élite-pro!')).toBe('ÉLITEPRO')
+    expect(normalizeKeyword('a'.repeat(30))).toHaveLength(24)
+    expect(checkNewIdea({ ...form, keyword: 'mental' }).errors.keyword).toBeTruthy()
+    expect(checkNewIdea({ ...form, keyword: '!!' }).errors.keyword).toBeTruthy()
+  })
+
+  it('crée une idée perso dans « Idées », script vide de 5 phrases, le hook en premier', () => {
+    const x = newIdea({ ...form, hook: '  Ton état, pas ta stratégie.  ', plan: ' Face caméra ' }, 'id-1', NOW)
+    expect(x).toMatchObject({ id: 'id-1', column: 'idea', funnel: 'TOFU', keyword: 'MENTAL', plan: 'Face caméra', goal: '', source: null, version_index: 0, starter_key: null, posted_at: null, shot_at: null })
+    expect(x.script_versions).toHaveLength(1)
+    expect(x.script_versions[0]).toEqual([
+      { ai: null, text: 'Ton état, pas ta stratégie.' }, { ai: null, text: '' }, { ai: null, text: '' }, { ai: null, text: '' }, { ai: null, text: '' },
+    ])
+    expect(currentScript(x).map((_, i, a) => lineKey(i, a.length))).toEqual(['HOOK', '1', '2', '3', 'APPEL'])
+    expect(isPersonal(x)).toBe(true)
+    // Pas de texte de l'IA : jamais « Revenir au texte de l'IA ».
+    expect(lineChanged(setLineText(x, 1, 'Écrit par moi.'), 1)).toBe(false)
+    expect(() => newIdea({ ...form, funnel: null }, 'id', NOW)).toThrow()
+  })
+})
+
+describe('« Démarrer avec 3 idées prêtes »', () => {
+  let n = 0
+  const id = () => `s-${++n}`
+
+  it('les 3 idées de la démo pas encore postées, 2 versions chacune, texte de l’IA, sans compte fictif', () => {
+    const list = starterIdeas([], NOW, id)
+    expect(list.map(x => x.starter_key)).toEqual(['etat', 'un-trade', 'refuse'])
+    expect(list.map(x => x.funnel)).toEqual(['TOFU', 'MOFU', 'BOFU'])
+    for (const x of list) {
+      expect(x.column).toBe('idea')
+      expect(x.script_versions).toHaveLength(2)
+      for (const v of x.script_versions) for (const l of v) expect(l.ai).toBe(l.text)
+      expect(x.source).toMatchObject({ handle: null, alpha: null, reel_id: null })
+      expect(x.source!.hook).toBeTruthy()
+      expect(isPersonal(x)).toBe(false)
+      expect(x.hook).toBe(x.script_versions[0][0].text)
+    }
+    // Ordre gardé au rechargement (tri par date de création).
+    expect([...list].sort((a, b) => a.created_at.localeCompare(b.created_at)).map(x => x.starter_key)).toEqual(['etat', 'un-trade', 'refuse'])
+    // Aucun compte de la démo n'est repris.
+    const handles = demoContent(NOW, TZ).accounts.map(a => a.handle)
+    expect(JSON.stringify(list).match(/@[a-z0-9._]+/g) ?? []).toEqual([])
+    expect(handles.length).toBeGreaterThan(0)
+  })
+
+  it('jamais de doublon : un second clic ne crée rien, il ne recrée que ce qui manque', () => {
+    const first = starterIdeas([], NOW, id)
+    expect(starterIdeas(first, NOW, id)).toEqual([])
+    const withoutOne = first.filter(x => x.starter_key !== 'un-trade')
+    expect(starterIdeas(withoutOne, NOW, id).map(x => x.starter_key)).toEqual(['un-trade'])
+    // Mes idées perso ne comptent pas comme idées de départ.
+    expect(starterIdeas([{ starter_key: null }, { starter_key: null }], NOW, id)).toHaveLength(3)
+    // Des ids neufs à chaque fois.
+    const ids = [...first, ...starterIdeas([], NOW, id)].map(x => x.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+describe('lien du réel Instagram', () => {
+  it('accepte un lien Instagram, avec ou sans https://', () => {
+    expect(normalizeInstagramUrl('https://www.instagram.com/reel/C1aB2c3/')).toEqual({ ok: true, url: 'https://www.instagram.com/reel/C1aB2c3/' })
+    expect(normalizeInstagramUrl(' instagram.com/reel/C1aB2c3 ')).toEqual({ ok: true, url: 'https://www.instagram.com/reel/C1aB2c3' })
+    expect(normalizeInstagramUrl('http://instagram.com/p/xyz')).toEqual({ ok: true, url: 'https://www.instagram.com/p/xyz' })
+    expect(normalizeInstagramUrl('')).toEqual({ ok: true, url: null })
+  })
+
+  it('refuse un autre site ou un lien vide de chemin', () => {
+    for (const bad of ['https://evil.com/instagram.com/reel/x', 'https://instagram.com.evil.com/reel', 'https://www.instagram.com/', 'https://www.instagram.com', 'reel/abc', `https://www.instagram.com/${'a'.repeat(300)}`, 'https://www.instagram.com/reel/a b']) {
+      expect(normalizeInstagramUrl(bad).ok, bad).toBe(false)
+    }
   })
 })
 

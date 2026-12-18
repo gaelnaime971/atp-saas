@@ -1,14 +1,15 @@
 /**
- * Données de démo de la page « Contenu RS » (maquette-contenu-rs.html).
- * Comptes, chiffres, réels et scripts : fictifs. Un seul fichier, typé
- * comme les futures tables (./types). Les dates sont relatives au jour
- * affiché, pour que la démo reste cohérente (« il y a 3 j », semaine en
- * cours…).
+ * Données de démo de la page « Contenu RS » (maquette-contenu-rs.html),
+ * affichées avec un badge « Démo » jusqu'à la connexion Instagram : réels
+ * de la veille (et leurs comptes fictifs), mes réels du mois, constats.
+ * Les idées du studio et les comptes suivis sont en base (./sync) ; les
+ * idées de départ sont dans ./starters. Les dates sont relatives au jour
+ * affiché (« il y a 3 j », mois en cours…).
  */
 
 import { dayKeyAt, mondayOf, parseDayKey, shiftDay } from '@/lib/productivity/store'
 import { zonedToInstant } from '@/lib/productivity/time'
-import type { ContentData, FollowedAccount, MyReel, StudioIdea, WatchReel } from './types'
+import type { ContentData, FollowedAccount, MyReel, WatchReel } from './types'
 
 export function demoContent(now: Date, tz: string): ContentData {
   const today = dayKeyAt(now, tz)
@@ -48,50 +49,6 @@ export function demoContent(now: Date, tz: string): ContentData {
     reel('r-stop', 'a-salle', 'Stop suiveur ou stop fixe ? Mon avis honnête.', 'Une question que tout le monde se pose, et la promesse d’un avis tranché.', 170000, 40, 'MOFU', 'Question', 'screen', 'Écran + voix', null, 1),
   ]
 
-  const idea = (x: Omit<StudioIdea, 'version_index' | 'edits' | 'posted_at' | 'result' | 'created_at' | 'source_reel_id'> & Partial<StudioIdea>): StudioIdea => ({
-    version_index: 0, edits: {}, posted_at: null, result: null, created_at: ago(10), source_reel_id: null, ...x,
-  })
-  const ideas: StudioIdea[] = [
-    idea({
-      id: 'i-etat', source_handle: '@mental.du.trader', source_alpha: 8.2, source_hook: 'Tu ne perds pas à cause de ta stratégie.',
-      funnel: 'TOFU', keyword: 'MENTAL', column: 'script',
-      goal: 'Commentaire MENTAL → DM avec tes 3 questions du matin → appel coaching',
-      plan: 'Face caméra, plan serré, graphique NQ flouté derrière toi',
-      script_versions: [
-        ['Ta stratégie n’est pas le problème. Ton état, si.', 'Je l’ai vu sur des centaines de traders : même setup, même marché. Celui qui a mal dormi perd.', 'Alors chaque matin, avant l’Open, je me pose trois questions : sommeil, forme, nouvelles.', 'Si une réponse est mauvaise, je divise mon risque par deux. Pas de discussion.', 'Commente MENTAL et je t’envoie mes trois questions.'],
-        ['Ce n’est pas ton setup qui te fait perdre.', 'C’est le trader qui le prend : fatigué, énervé, pressé de se refaire.', 'Moi, avant chaque session, je fais un check-in de trente secondes.', 'Mauvaise nuit ? Risque divisé par deux. C’est écrit dans mon plan.', 'Commente MENTAL, je t’envoie mon check-in.'],
-      ],
-    }),
-    idea({
-      id: 'i-untrade', source_handle: '@nq.scalper.fr', source_alpha: 5.8, source_hook: 'J’ai pris 1 seul trade aujourd’hui. Voilà pourquoi.',
-      funnel: 'MOFU', keyword: 'PLAN', column: 'idea',
-      goal: 'Commentaire PLAN → DM avec ta checklist → essai ÉLITE PRO',
-      plan: 'Écran : le graphique de la journée, ta voix par-dessus',
-      script_versions: [
-        ['Un seul trade aujourd’hui. Et c’est ma meilleure journée.', 'À l’Open, j’ai attendu le BOS, puis le retour dans le FVG.', 'Entrée en discount, stop sous l’Order Block. Une fois.', 'Le reste de la séance ? Rien ne cochait ma checklist. Donc rien.', 'Commente PLAN et je t’envoie ma checklist.'],
-        ['J’ai coupé mes écrans vingt minutes après l’Open.', 'Mon plan : un setup propre à l’Open, sinon rien.', 'Il est venu : BOS, retour dans le FVG, entrée en discount.', 'Après ? Plus rien ne cochait ma checklist. Alors j’ai coupé.', 'Commente PLAN pour recevoir ma checklist.'],
-      ],
-    }),
-    idea({
-      id: 'i-refuse', source_handle: '@closer.highticket', source_alpha: 3.3, source_hook: 'Pourquoi je refuse 1 candidat sur 2.',
-      funnel: 'BOFU', keyword: 'ULTRA', column: 'shot',
-      goal: 'Commentaire ULTRA → DM avec le questionnaire → appel de sélection',
-      plan: 'Face caméra, ton posé, au bureau',
-      script_versions: [
-        ['Je ne prends pas tout le monde en coaching.', 'Si tu cherches un signal à copier, ce n’est pas pour toi.', 'Je cherche des traders prêts à suivre un plan, même quand c’est ennuyeux.', 'On travaille ton journal, ton risque et ton mental, séance après séance.', 'Commente ULTRA, je t’envoie les questions de sélection.'],
-        ['Mon coaching n’est pas pour tout le monde.', 'Je ne vends pas de signaux et je ne promets pas de résultats.', 'Je cherche des traders qui veulent un plan, et qui le suivent.', 'Ensemble, on travaille ton journal, ton risque et ton mental.', 'Commente ULTRA, je t’envoie les questions de sélection.'],
-      ],
-    }),
-    idea({
-      id: 'i-pause', source_handle: '@mental.du.trader', source_alpha: 4.1, source_hook: 'La règle qui m’a sauvé mon compte.',
-      funnel: 'TOFU', keyword: 'MENTAL', column: 'posted',
-      // Posté le samedi de la semaine dernière : ne compte pas pour cette semaine.
-      posted_at: at(monday, -2, 19), result: { views: 9800, dms: 12, calls: 2 },
-      goal: 'Commentaire MENTAL → DM avec ta routine → appel coaching', plan: 'Face caméra',
-      script_versions: [['Deux stops ? Je coupe quinze minutes.', 'Pas pour me calmer : pour casser la spirale.', 'Je note mon état, je relis mon plan.', 'Puis je reviens, ou j’arrête là.', 'Commente MENTAL pour ma routine.']],
-    }),
-  ]
-
   // Mes réels du mois : 6 TOFU, 2 MOFU, aucun BOFU. Les 3 derniers s'affichent dans le studio.
   const mine = (id: string, n: number, title: string, funnel: MyReel['funnel'], keyword: string | null, views: number, comments: number, dms: number, calls: number): MyReel =>
     ({ id, posted_at: at(monday, -n, 19), title, funnel, keyword, views, comments, dms, calls })
@@ -107,7 +64,7 @@ export function demoContent(now: Date, tz: string): ContentData {
   ]
 
   return {
-    accounts, reels, ideas, myReels,
+    accounts, reels, myReels,
     myUsualViews: 4200,
     insights: [
       { value: '×2,1', text: 'Les hooks qui commencent par « Tu » font deux fois plus de vues que les autres.' },

@@ -8,7 +8,7 @@
 import { dayKeyAt, dayDiff, mondayOf, shiftDay, parseDayKey, type DayKey } from '@/lib/productivity/store'
 import {
   BOARD_COLUMNS, type BoardColumn, type FollowedAccount, type Funnel, type MyReel, type Niche,
-  type StudioIdea, type WatchReel,
+  type ScriptLine, type StudioIdea, type WatchReel,
 } from './types'
 
 // ─── Formats ──────────────────────────────────────────────────────────
@@ -93,22 +93,70 @@ export function scriptTiming(lines: readonly string[]): ScriptTiming {
   return { durations, labels, total: Math.round(acc) }
 }
 
-/** Le script affiché : la version choisie, avec mes modifications. */
-export function currentScript(idea: Pick<StudioIdea, 'script_versions' | 'version_index' | 'edits'>): string[] {
+type ScriptOf = Pick<StudioIdea, 'script_versions' | 'version_index'>
+
+/** Version choisie, ramenée dans les bornes (-1 s'il n'y a pas encore de script). */
+export function versionOf(idea: ScriptOf): number {
   const n = idea.script_versions.length
-  if (!n) return []
-  const v = ((idea.version_index % n) + n) % n
-  const ov = idea.edits[v] ?? {}
-  return idea.script_versions[v].map((s, i) => (ov[i] !== undefined ? ov[i] : s))
+  return n ? ((idea.version_index % n) + n) % n : -1
 }
 
-/** La phrase i a été modifiée (différente du texte de l'IA). */
-export function lineChanged(idea: Pick<StudioIdea, 'script_versions' | 'version_index' | 'edits'>, i: number): boolean {
-  const n = idea.script_versions.length
-  if (!n) return false
-  const v = ((idea.version_index % n) + n) % n
-  const ov = idea.edits[v]?.[i]
-  return ov !== undefined && ov !== idea.script_versions[v][i]
+/** Le script affiché : le texte actuel de chaque phrase de la version choisie. */
+export function currentScript(idea: ScriptOf): string[] {
+  const v = versionOf(idea)
+  return v < 0 ? [] : idea.script_versions[v].map(l => l.text)
+}
+
+/** La phrase i a un texte de l'IA, et je l'ai modifiée. */
+export function lineChanged(idea: ScriptOf, i: number): boolean {
+  const v = versionOf(idea)
+  const l = v < 0 ? undefined : idea.script_versions[v][i]
+  return !!l && l.ai !== null && l.text !== l.ai
+}
+
+/** Mon idée à moi : pas de réel d'origine, pas de texte de l'IA. */
+export const isPersonal = (idea: Pick<StudioIdea, 'source'>) => !idea.source
+
+export const SCRIPT_MIN_LINES = 3
+export const SCRIPT_MAX_LINES = 8
+/** Longueur max d'une phrase (même limite en base). */
+export const LINE_MAX_CHARS = 300
+
+/** « HOOK », « 1 », « 2 »…, « APPEL » pour la dernière. */
+export function lineKey(i: number, n: number): string {
+  return i === 0 ? 'HOOK' : i === n - 1 ? 'APPEL' : String(i)
+}
+
+function mapVersion<T extends ScriptOf>(idea: T, f: (lines: ScriptLine[]) => ScriptLine[] | null): T | null {
+  const v = versionOf(idea)
+  if (v < 0) return null
+  const next = f(idea.script_versions[v])
+  if (!next) return null
+  return { ...idea, script_versions: idea.script_versions.map((x, k) => (k === v ? next : x)) }
+}
+
+/** Nouveau texte de la phrase i (version choisie). */
+export function setLineText<T extends ScriptOf>(idea: T, i: number, text: string): T {
+  return mapVersion(idea, ls => (i < 0 || i >= ls.length ? null : ls.map((l, k) => (k === i ? { ...l, text: text.slice(0, LINE_MAX_CHARS) } : l)))) ?? idea
+}
+
+/** « Revenir au texte de l'IA » sur la phrase i. Rien si la phrase n'a pas de texte de l'IA. */
+export function revertLine<T extends ScriptOf>(idea: T, i: number): T {
+  return mapVersion(idea, ls => {
+    const l = ls[i]
+    if (!l || l.ai === null || l.text === l.ai) return null
+    return ls.map((x, k) => (k === i ? { ...x, text: l.ai! } : x))
+  }) ?? idea
+}
+
+/** Ajoute une phrase vide juste avant l'appel (8 au plus). null si c'est impossible. */
+export function addLine<T extends ScriptOf>(idea: T): T | null {
+  return mapVersion(idea, ls => (ls.length >= SCRIPT_MAX_LINES ? null : [...ls.slice(0, -1), { ai: null, text: '' }, ...ls.slice(-1)]))
+}
+
+/** Retire la phrase i, ni le hook ni l'appel (3 au moins). null si c'est impossible. */
+export function removeLine<T extends ScriptOf>(idea: T, i: number): T | null {
+  return mapVersion(idea, ls => (ls.length <= SCRIPT_MIN_LINES || i <= 0 || i >= ls.length - 1 ? null : ls.filter((_, k) => k !== i)))
 }
 
 // ─── Mots à risque (promesses de gains) ───────────────────────────────
@@ -213,18 +261,22 @@ export function neighborColumn(c: BoardColumn, dir: -1 | 1): BoardColumn | null 
 }
 
 /**
- * Déplace une idée dans une colonne. Entrer dans « Posté » note l'instant
- * (il compte pour l'objectif de cette semaine) ; en sortir l'efface.
- * Même colonne ou idée inconnue : rien ne change (même tableau).
+ * Déplace une idée dans une colonne. Entrer dans « Tourné » (ou plus loin)
+ * note l'instant du tournage s'il ne l'est pas déjà ; entrer dans « Posté »
+ * note la date de publication (elle compte pour l'objectif de cette
+ * semaine) ; revenir en arrière efface ces dates. Le lien Instagram est
+ * gardé. Même colonne ou idée inconnue : rien ne change (même tableau).
  */
 export function moveIdea(ideas: readonly StudioIdea[], id: string, to: BoardColumn, now: Date): StudioIdea[] {
   const cur = ideas.find(x => x.id === id)
   if (!cur || cur.column === to) return ideas as StudioIdea[]
+  const at = now.toISOString()
+  const shot = columnIndex(to) >= columnIndex('shot')
   return ideas.map(x => x.id !== id ? x : {
     ...x,
     column: to,
-    posted_at: to === 'posted' ? now.toISOString() : null,
-    result: to === 'posted' ? x.result : null,
+    shot_at: shot ? (x.shot_at ?? at) : null,
+    posted_at: to === 'posted' ? at : null,
   })
 }
 
@@ -273,8 +325,8 @@ function rangeLabel(a: DayKey, b: DayKey): string {
 /**
  * Objectif « 3 réels cette semaine », calculé depuis le tableau : d'abord
  * les réels postés cette semaine, puis ceux en cours, du plus avancé au
- * moins avancé. Une carte compte pour la semaine où elle est passée dans
- * « Posté ».
+ * moins avancé. Une carte compte pour la semaine de sa date de publication
+ * (posted_at, fuseau de l'admin), quel que soit le jour où elle a été créée.
  */
 export function weekGoal(ideas: readonly StudioIdea[], now: Date, tz: string): WeekGoal {
   const today = dayKeyAt(now, tz)
@@ -299,7 +351,7 @@ export function weekGoal(ideas: readonly StudioIdea[], now: Date, tz: string): W
   const left = dayDiff(today, sunday)
   const first = open[0]
   const next = postedNow.length >= WEEK_GOAL ? 'Objectif atteint cette semaine'
-    : !first ? 'Prochaine étape : trouver une idée dans la veille'
+    : !first ? 'Prochaine étape : noter une nouvelle idée'
       : first.column === 'shot' ? 'Prochaine étape : poster le réel tourné'
         : first.column === 'script' ? 'Prochaine étape : tourner le script prêt'
           : 'Prochaine étape : écrire un script'
@@ -418,4 +470,97 @@ export function normalizeHandle(input: string): { ok: true; handle: string } | {
     return { ok: false, error: 'Un nom Instagram : lettres, chiffres, points et _, 30 caractères au plus.' }
   }
   return { ok: true, handle: `@${raw}` }
+}
+
+// ─── « Nouvelle idée » ────────────────────────────────────────────────
+
+export const HOOK_MAX_CHARS = 200
+export const KEYWORD_MAX_CHARS = 24
+export const NOTE_MAX_CHARS = 200
+/** Phrases du script vide d'une nouvelle idée : HOOK, 1, 2, 3, APPEL. */
+export const NEW_SCRIPT_LINES = 5
+
+/** Mot-clé saisi → majuscules, lettres et chiffres seulement, 24 au plus. */
+export function normalizeKeyword(input: string): string {
+  return input.toUpperCase().replace(/[^0-9A-ZÀ-ÖØ-Þ]/g, '').slice(0, KEYWORD_MAX_CHARS)
+}
+
+export interface NewIdeaForm {
+  hook: string
+  funnel: Funnel | null
+  keyword: string
+  plan: string
+  goal: string
+}
+
+export type NewIdeaField = 'hook' | 'funnel' | 'keyword' | 'plan' | 'goal'
+
+export interface NewIdeaCheck {
+  /** Mots du hook (compteur). */
+  hookWords: number
+  /** Hook de plus de 10 mots : alerte, l'idée peut quand même être créée. */
+  hookLong: boolean
+  /** Ce qui empêche de créer l'idée, champ par champ. */
+  errors: Partial<Record<NewIdeaField, string>>
+  ok: boolean
+}
+
+export function checkNewIdea(f: NewIdeaForm): NewIdeaCheck {
+  const hook = f.hook.trim()
+  const kw = normalizeKeyword(f.keyword)
+  const hookWords = countWords(hook)
+  const errors: NewIdeaCheck['errors'] = {}
+  if (!hook) errors.hook = 'Écris le hook : la première phrase du réel.'
+  else if (hook.length > HOOK_MAX_CHARS) errors.hook = `${HOOK_MAX_CHARS} caractères au plus.`
+  if (!f.funnel) errors.funnel = 'Choisis l’étape : attirer, convaincre ou vendre.'
+  if (!kw) errors.keyword = 'Écris le mot-clé que les gens commenteront, par exemple MENTAL.'
+  else if (kw !== f.keyword.trim()) errors.keyword = 'Lettres et chiffres en majuscules, sans espace.'
+  if (f.plan.trim().length > NOTE_MAX_CHARS) errors.plan = `${NOTE_MAX_CHARS} caractères au plus.`
+  if (f.goal.trim().length > NOTE_MAX_CHARS) errors.goal = `${NOTE_MAX_CHARS} caractères au plus.`
+  return { hookWords, hookLong: hookWords > HOOK_MAX_WORDS, errors, ok: Object.keys(errors).length === 0 }
+}
+
+/**
+ * L'idée créée par « Nouvelle idée » : dans « Idées », avec un script vide
+ * de 5 phrases dont le hook remplit la première. Pas de texte de l'IA.
+ * Lance une erreur si le formulaire n'est pas valide.
+ */
+export function newIdea(f: NewIdeaForm, id: string, now: Date): StudioIdea {
+  if (!checkNewIdea(f).ok || !f.funnel) throw new Error('idée invalide')
+  const hook = f.hook.trim()
+  return {
+    id,
+    hook,
+    funnel: f.funnel,
+    keyword: normalizeKeyword(f.keyword),
+    plan: f.plan.trim(),
+    goal: f.goal.trim(),
+    column: 'idea',
+    shot_at: null,
+    posted_at: null,
+    instagram_url: null,
+    source: null,
+    script_versions: [Array.from({ length: NEW_SCRIPT_LINES }, (_, i) => ({ ai: null, text: i === 0 ? hook : '' }))],
+    version_index: 0,
+    starter_key: null,
+    created_at: now.toISOString(),
+  }
+}
+
+// ─── Lien du réel publié ──────────────────────────────────────────────
+
+/**
+ * Lien Instagram saisi → https://www.instagram.com/… (accepte sans
+ * https://). Vide : pas de lien. Même règle qu'en base.
+ */
+export function normalizeInstagramUrl(input: string): { ok: true; url: string | null } | { ok: false; error: string } {
+  let u = input.trim()
+  if (!u) return { ok: true, url: null }
+  if (!/^https?:\/\//i.test(u)) u = `https://${u}`
+  u = u.replace(/^http:\/\//i, 'https://')
+  const m = /^https:\/\/(www\.)?instagram\.com(\/\S+)$/i.exec(u)
+  if (!m || m[2] === '/' || u.length > 300) {
+    return { ok: false, error: 'Colle le lien du réel, par exemple https://www.instagram.com/reel/…' }
+  }
+  return { ok: true, url: `https://www.instagram.com${m[2]}` }
 }

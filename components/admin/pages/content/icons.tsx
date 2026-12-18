@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 
-/** Icônes de la page Contenu RS (tracés de maquette-contenu-rs.html). */
+/** Icônes de la page Contenu RS (tracés de maquette-contenu-rs.html ; plus, moins, corbeille, fermer : même trait). */
 const PATHS = {
   spark: 'M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z',
   arrow: 'M5 12h14M13 6l6 6-6 6',
@@ -12,6 +12,10 @@ const PATHS = {
   goal: 'M4 12h12M12 6l6 6-6 6',
   pen: 'M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4',
   mirror: 'M12 3v18M9 7L4 17h5zM15 7l5 10h-5z',
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
+  trash: 'M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5',
+  close: 'M6 6l12 12M18 6L6 18',
 } as const
 
 export type IconName = keyof typeof PATHS | 'camera' | 'play' | 'pause' | 'stop'

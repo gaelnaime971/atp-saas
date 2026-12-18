@@ -1,22 +1,24 @@
 /**
  * Page « Contenu RS » de l'admin : la veille des meilleurs réels et le studio.
- * Types calqués sur les futures tables (snake_case, une ligne = une entrée).
- * Aujourd'hui, la page tourne sur les données de démo de ./demo.
+ * Types calqués sur les tables (snake_case, une ligne = une entrée).
+ * En base (supabase/migrations/20261218000001_content_studio.sql, ./sync) :
+ * les comptes suivis et les idées du studio. En démo jusqu'à la connexion
+ * Instagram (./demo) : les réels de la veille, mes réels, les constats.
  */
 
 /** Étape du funnel : attirer, convaincre, vendre. */
 export type Funnel = 'TOFU' | 'MOFU' | 'BOFU'
 
-export type Niche = 'Trading FR' | 'Futures US' | 'Mental' | 'Vente de formation'
+export const NICHES = ['Trading FR', 'Futures US', 'Mental', 'Vente de formation'] as const
+export type Niche = (typeof NICHES)[number]
 
-/** Compte Instagram suivi (future table content_accounts). */
+/** Compte Instagram suivi (table content_followed_accounts). */
 export interface FollowedAccount {
   id: string
-  /** « @nom », toujours avec @. */
+  /** « @nom », toujours avec @, en minuscules. */
   handle: string
-  /** null tant que le premier relevé n'a pas classé le compte. */
-  niche: Niche | null
-  /** Vues habituelles d'un réel du compte (médiane), null avant le premier relevé. */
+  niche: Niche
+  /** Vues habituelles d'un réel du compte (médiane), null avant le relevé Instagram. */
   usual_views: number | null
   added_at: string
 }
@@ -49,42 +51,56 @@ export interface WatchReel {
 export const BOARD_COLUMNS = ['idea', 'script', 'shot', 'posted'] as const
 export type BoardColumn = (typeof BOARD_COLUMNS)[number]
 
-/** Chiffres d'un réel posté, relevés la nuit. */
-export interface IdeaResult {
-  views: number
-  dms: number
-  calls: number
+/**
+ * Une phrase du script. `ai` : le texte écrit par l'IA, null pour une phrase
+ * que j'ai écrite (idée perso, phrase ajoutée). `text` : le texte actuel.
+ * « Revenir au texte de l'IA » remet `text` à `ai`.
+ */
+export interface ScriptLine {
+  ai: string | null
+  text: string
 }
 
-/** Idée du studio (future table content_ideas). */
+/** Réel d'origine d'une idée (copie lisible : le réel peut disparaître de la veille). */
+export interface IdeaSource {
+  /** Réel de la veille, null tant que la veille n'est pas en base (étape 3). */
+  reel_id: string | null
+  handle: string | null
+  hook: string | null
+  /** Vues ÷ vues habituelles du réel d'origine. */
+  alpha: number | null
+}
+
+/** Idée du studio (table content_ideas). */
 export interface StudioIdea {
   id: string
-  /** Réel de la veille d'origine, null pour une idée d'un relevé plus ancien. */
-  source_reel_id: string | null
-  source_handle: string
-  /** Vues ÷ vues habituelles du réel d'origine. */
-  source_alpha: number
-  source_hook: string
+  /** Hook de départ (saisi dans « Nouvelle idée », ou celui de l'idée de départ). */
+  hook: string
   funnel: Funnel
-  /** Mot-clé de l'appel (« Commente MENTAL »), '' s'il n'y en a pas encore. */
+  /** Mot-clé de l'appel (« Commente MENTAL »), '' s'il n'y en a pas. */
   keyword: string
-  /** Où mène le réel (commentaire → DM → appel). */
-  goal: string
-  /** Plan de tournage. */
+  /** Plan de tournage, '' s'il n'y en a pas. */
   plan: string
+  /** Ce que déclenche l'appel (commentaire → DM → appel), '' s'il n'y en a pas. */
+  goal: string
   column: BoardColumn
-  /** Versions du script écrites par l'IA : une phrase par case. Vide tant que l'IA n'a pas écrit. */
-  script_versions: string[][]
-  version_index: number
-  /** Mes modifications : version → phrase → texte. */
-  edits: Record<number, Record<number, string>>
-  /** Passée dans « Posté » à cet instant (ISO), null sinon. */
+  /** Passée dans « Tourné » à cet instant (ISO), null avant. */
+  shot_at: string | null
+  /** Passée dans « Posté » à cet instant (ISO), null sinon : compte pour l'objectif de la semaine. */
   posted_at: string | null
-  result: IdeaResult | null
+  /** Lien du réel publié sur Instagram (facultatif). */
+  instagram_url: string | null
+  /** null : mon idée à moi (« Ton idée »), sans texte de l'IA. */
+  source: IdeaSource | null
+  /** Versions du script (une phrase par case). Vide tant que personne ne l'a écrit. */
+  script_versions: ScriptLine[][]
+  version_index: number
+  /** Idée de « Démarrer avec 3 idées prêtes » : sa clé, sinon null. */
+  starter_key: string | null
   created_at: string
 }
 
-/** Un de mes réels publiés (future table content_my_reels). */
+/** Un de mes réels publiés (démo ; future table content_my_reels). */
 export interface MyReel {
   id: string
   posted_at: string
@@ -103,11 +119,13 @@ export interface WatchInsight {
   text: string
 }
 
-/** Tout ce que lit la page. */
+/**
+ * Données de démo de la page (jusqu'à la connexion Instagram). `accounts` :
+ * les comptes fictifs des réels de démo, jamais affichés comme comptes suivis.
+ */
 export interface ContentData {
   accounts: FollowedAccount[]
   reels: WatchReel[]
-  ideas: StudioIdea[]
   myReels: MyReel[]
   /** Mes vues habituelles par réel. */
   myUsualViews: number
