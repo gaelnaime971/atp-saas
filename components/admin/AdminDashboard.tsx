@@ -27,6 +27,7 @@ import BilanCompetences from '@/components/admin/pages/BilanCompetences'
 import Prospects from '@/components/admin/pages/Prospects'
 import Pipeline from '@/components/admin/pages/Pipeline'
 import ContentManager from '@/components/admin/pages/ContentManager'
+import ContentRS from '@/components/admin/pages/content/ContentRS'
 import RecapTradeLive from '@/components/admin/pages/RecapTradeLive'
 import TradingPerso from '@/components/admin/pages/TradingPerso'
 import Productivity from '@/components/admin/pages/productivity/Productivity'
@@ -47,7 +48,9 @@ const pageTitles: Record<AdminPage, string> = {
   tasks: 'Tâches',
   prospects: 'Prospects',
   pipeline: 'Pipeline calls',
-  content: 'Pilotage Contenu',
+  content: 'Contenu RS',
+  'content-studio': 'Contenu RS',
+  'content-legacy': 'Contenu RS (ancien)',
   broadcast: 'Broadcast',
   bibliotheque: 'Bibliothèque',
   bilan: 'Bilan de compétences',
@@ -122,6 +125,9 @@ export default function AdminDashboard({ initialPage = 'overview' }: { initialPa
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // Les sous-pages de Contenu RS allument l'entrée « Contenu RS » du menu.
+  const navActive: AdminNavId = activePage === 'content-studio' || activePage === 'content-legacy' ? 'content' : activePage
+
   const handleNewTrader = () => {
     setActivePage('traders')
     setOpenNewTrader(true)
@@ -147,7 +153,13 @@ export default function AdminDashboard({ initialPage = 'overview' }: { initialPa
       case 'tasks': return <Tasks />
       case 'prospects': return <Prospects />
       case 'pipeline': return <Pipeline />
-      case 'content': return <ContentManager />
+      // Veille et studio : même composant à la même place, l'état démo
+      // (idées créées, cartes déplacées) survit au changement d'onglet.
+      case 'content':
+      case 'content-studio':
+        return <ContentRS view={activePage === 'content-studio' ? 'studio' : 'veille'} onNavigate={setActivePage} />
+      // Ancienne page, gardée à son adresse le temps de la validation.
+      case 'content-legacy': return <ContentManager />
       case 'broadcast': return <Broadcast />
       case 'bibliotheque': return <Bibliotheque />
       case 'bilan': return <BilanCompetences />
@@ -164,7 +176,7 @@ export default function AdminDashboard({ initialPage = 'overview' }: { initialPa
     <AppShell<AdminNavId>
       sidebar={{
         groups: ADMIN_NAV,
-        activePage,
+        activePage: navActive,
         onPageChange: id => goTo(id),
         banner: { label: 'Admin', tone: 'loss' },
         storageKey: 'atp.sidebar.admin',
