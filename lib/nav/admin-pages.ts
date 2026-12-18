@@ -11,7 +11,7 @@ export const ADMIN_PAGES = [
   'overview', 'traders', 'results', 'crm', 'notes',
   'calendar', 'sessions', 'coaching', 'revenus', 'reports',
   'tasks', 'broadcast', 'bibliotheque', 'bilan',
-  'prospects', 'pipeline', 'content', 'content-studio', 'content-legacy',
+  'prospects', 'pipeline', 'content', 'content-studio',
   'recap-live', 'trading-perso', 'settings',
   'terminal-agenda', 'productivite',
 ] as const
@@ -24,8 +24,6 @@ export const ADMIN_HOME = '/admin/dashboard'
 const PATHS: Partial<Record<AdminPage, string>> = {
   content: 'contenu-rs',
   'content-studio': 'contenu-rs/studio',
-  // Ancienne page Contenu RS (calendrier), gardée jusqu'à validation de la nouvelle.
-  'content-legacy': 'contenu-rs/ancien',
 }
 
 export function isAdminPage(x: unknown): x is AdminPage {

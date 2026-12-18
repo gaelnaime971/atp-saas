@@ -2,10 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { ADMIN_PAGES, adminPageFromPath, adminPageFromSegments, adminPagePath } from './admin-pages'
 
 describe('adresses de Contenu RS', () => {
-  it('veille, studio et ancienne page ont chacune leur adresse', () => {
+  it('veille et studio ont chacun leur adresse', () => {
     expect(adminPagePath('content')).toBe('/admin/dashboard/contenu-rs')
     expect(adminPagePath('content-studio')).toBe('/admin/dashboard/contenu-rs/studio')
-    expect(adminPagePath('content-legacy')).toBe('/admin/dashboard/contenu-rs/ancien')
   })
 
   it('chaque adresse rouvre la bonne vue', () => {
@@ -13,7 +12,6 @@ describe('adresses de Contenu RS', () => {
     expect(adminPageFromPath('/admin/dashboard/contenu-rs/')).toBe('content')
     expect(adminPageFromPath('/admin/dashboard/contenu-rs/studio')).toBe('content-studio')
     expect(adminPageFromPath('/admin/dashboard/contenu-rs/studio?x=1')).toBe('content-studio')
-    expect(adminPageFromPath('/admin/dashboard/contenu-rs/ancien')).toBe('content-legacy')
   })
 
   it("l'id brut reste accepté", () => {
@@ -23,6 +21,8 @@ describe('adresses de Contenu RS', () => {
 
   it('une adresse inconnue est refusée', () => {
     expect(adminPageFromPath('/admin/dashboard/contenu-rs/autre')).toBeNull()
+    // L'ancienne page (calendrier) a été supprimée : son adresse n'existe plus.
+    expect(adminPageFromPath('/admin/dashboard/contenu-rs/ancien')).toBeNull()
     expect(adminPageFromPath('/admin/dashboard/studio')).toBeNull()
     // /admin/dashboard/overview : la route redirige vers /admin/dashboard.
     expect(adminPageFromSegments('overview')).toBeNull()
