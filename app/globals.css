@@ -190,6 +190,16 @@
   --motion-ease-out:   cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* Étapes du funnel de contenu (page Contenu RS : veille et studio) — 3 tokens.
+   L'intention, pas la teinte : attirer (TOFU), convaincre (MOFU), vendre (BOFU).
+   « static » : toujours émis, même s'ils ne servent que dans des modules CSS
+   (Tailwind ne garde sinon que les variables qu'il voit utilisées). */
+@theme static {
+  --color-funnel-attract:  #c4b8ff;   /* TOFU · attirer (lilas) */
+  --color-funnel-convince: #e2c89a;   /* MOFU · convaincre (or clair) */
+  --color-funnel-sell:     #9cc9f5;   /* BOFU · vendre (bleu) */
+}
+
 /* ═══════════════════════════════════════════════════════════════
    Accessibilité — respect strict de prefers-reduced-motion.
    Non négociable : un utilisateur sensible au mouvement (vestibulaire,
